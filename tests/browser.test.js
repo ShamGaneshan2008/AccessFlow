@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { provisionDemoAdmin } from '../scripts/seed-demo.js'
+import { nextVisitTime, parseVisitTime } from '../src/lib/time.js'
 
 const base = 'http://127.0.0.1:5178'
 const pw = 'LocalTestOnly!2026'
@@ -33,7 +34,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     args: ['--no-sandbox'],
   })
   t.after(() => browser.close())
-  const visitorContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const visitorContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'America/Los_Angeles' })
   const adminContext = await browser.newContext()
   const outsiderContext = await browser.newContext()
   const visitor = await visitorContext.newPage()
@@ -140,6 +141,31 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await visitor.waitForURL('**/visitor')
     assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
     await capture(visitor, 'visitor-dashboard')
+  })
+
+  await stage('IST picker defaults to the next future minute and blocks past dates and times', async () => {
+    await visitor.goto(base + '/visitor/new')
+    const picker = visitor.locator('input[name=scheduledAt]')
+    const minimum = await picker.getAttribute('min')
+    assert.equal(await picker.inputValue(), minimum)
+    assert.ok(parseVisitTime(minimum).getTime() > Date.now() - 1000)
+    assert.ok(parseVisitTime(minimum).getTime() <= Date.now() + 60_000)
+    assert.equal(await picker.getAttribute('step'), '60')
+    await labels(visitor, 'Host or department').fill('Picker verification')
+    await labels(visitor, 'Purpose').fill('Validate past date restrictions')
+    for (const past of [nextVisitTime(new Date(Date.now() - 86400000)), nextVisitTime(new Date(Date.now() - 60000))]) {
+      await picker.fill(past)
+      assert.equal(await picker.evaluate(input => input.validity.rangeUnderflow), true)
+      await button(visitor, 'Submit request').click()
+      assert.ok(visitor.url().endsWith('/visitor/new'))
+    }
+    // Bypassing browser constraints must still hit the existing submit validation.
+    await picker.evaluate(input => input.removeAttribute('min'))
+    await button(visitor, 'Submit request').click()
+    await visitor.getByText('Choose a valid future date and time in Indian Standard Time (IST).', { exact: true }).waitFor()
+    await picker.evaluate((input, value) => input.setAttribute('min', value), minimum)
+    await picker.fill(futureIst())
+    assert.equal(await picker.evaluate(input => input.validity.valid), true)
   })
 
   await stage('profile editing persists and prefills new visit requests', async () => {
@@ -290,6 +316,28 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await visitor.locator('input[name=password]').fill(pw)
     await button(visitor, 'Create account').click()
     await visitor.getByText('An account already uses this email address. Try signing in instead.', { exact: true }).waitFor()
+  })
+  await stage('IST picker refreshes its default and preserves deliberately selected times', async () => {
+    await outsider.goto(base + '/visitor/new')
+    const picker = outsider.locator('input[name=scheduledAt]')
+    await picker.waitFor()
+    const started = new Date()
+    await outsider.clock.install({ time: started })
+    await outsider.clock.pauseAt(new Date(started.getTime() + 1000))
+    await outsider.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await outsider.clock.runFor(60_000)
+    const refreshed = nextVisitTime(new Date(started.getTime() + 61_000))
+    assert.equal(await picker.getAttribute('min'), refreshed)
+    assert.equal(await picker.inputValue(), refreshed)
+    const chosen = futureIst()
+    await picker.fill(chosen)
+    await outsider.clock.runFor(60_000)
+    assert.equal(await picker.inputValue(), chosen, 'Clock refresh must preserve an explicit visitor choice')
+    const soon = await picker.getAttribute('min')
+    await picker.fill(soon)
+    await outsider.clock.runFor(60_000)
+    assert.equal(await picker.inputValue(), soon, 'An expired explicit choice must not be silently rescheduled')
+    assert.equal(await picker.evaluate(input => input.validity.rangeUnderflow), true)
   })
   assert.deepEqual(pageErrors, [], 'Browser should not have uncaught JS errors')
 })
