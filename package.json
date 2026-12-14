@@ -36,5 +36,10 @@
     "globals": "17.15.0",
     "playwright": "1.66.0",
     "vite": "8.4.2"
+  },
+  "overrides": {
+    "firebase-tools": {
+      "tar": "8.1.8"
+    }
   }
 }
