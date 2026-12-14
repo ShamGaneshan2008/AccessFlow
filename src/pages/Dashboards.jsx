@@ -1,0 +1,202 @@
+import { useContext, useState } from 'react';
+import {
+  ArrowRight, CalendarDays, CalendarPlus, CheckCircle2, ClipboardList, Clock3, DoorOpen, Plus, Search,
+} from 'lucide-react';
+import { Link, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
+import { Feedback, PageHeader } from '../components/Common';
+import { VisitTable } from '../components/VisitTable';
+import { AuthContext } from '../context/AuthContext';
+import { VisitsContext } from '../context/VisitsContext';
+import { visitErrorMessage } from '../lib/errors';
+import { dayKey, parseVisitTime } from '../lib/time';
+import { createVisit, filterVisits, limits, statusLabels, visitMetrics } from '../services/visits';
+
+function Metric({ icon: Icon, label, count, tone, detail }) {
+  return <article className="metric-card">
+    <div className={`metric-icon tone-${tone}`}><Icon size={20} aria-hidden="true" /></div>
+    <p>{label}</p>
+    <strong aria-label={count == null ? 'Not available' : undefined}>{count ?? '—'}</strong>
+    <span>{detail}</span>
+  </article>;
+}
+
+function NewVisitLink({ label = 'New visit request' }) {
+  return <Link className="button primary" to="/visitor/new"><Plus size={18} aria-hidden="true" />{label}</Link>;
+}
+
+function RecordPanel({ title, description, children, next }) {
+  return <section className="record-panel" aria-label={title}>
+    <header className="record-header"><div><h2>{title}</h2><p>{description}</p></div>{next}</header>
+    {children}
+  </section>;
+}
+
+export function VisitorDashboard() {
+  const { profile } = useContext(AuthContext);
+  const { visits, loading, error } = useContext(VisitsContext);
+  const counts = loading || error ? null : {
+    total: visits.length,
+    pending: visits.filter(visit => visit.status === 'pending').length,
+    approved: visits.filter(visit => visit.status === 'approved').length,
+    completed: visits.filter(visit => visit.status === 'checked_out').length,
+  };
+  const name = profile.displayName?.trim().split(/\s+/)[0] || 'visitor';
+  return <>
+    <PageHeader eyebrow="VISITOR OVERVIEW" title={`Welcome, ${name}`} description="Plan a visit and see the latest updates to your requests." action={<NewVisitLink />} />
+    <div className="metric-grid" aria-label="Visit summary">
+      <Metric icon={ClipboardList} tone="blue" label="Total requests" count={counts?.total} detail="All your visit requests" />
+      <Metric icon={Clock3} tone="amber" label="Pending" count={counts?.pending} detail="Awaiting a decision" />
+      <Metric icon={CalendarDays} tone="violet" label="Approved" count={counts?.approved} detail="Ready for check-in" />
+      <Metric icon={CheckCircle2} tone="green" label="Completed" count={counts?.completed} detail="Visits you checked out of" />
+    </div>
+    <RecordPanel title="Recent visits" description="Your latest visit requests and their current status."
+      next={<Link className="text-button panel-link" to="/visitor/history">View history <ArrowRight size={16} aria-hidden="true" /></Link>}>
+      <VisitTable visits={visits.slice(0, 6)} emptyTitle="No visit requests yet" emptyText="Request a visit to see its progress here."
+        emptyAction={<NewVisitLink label="Request a visit" />} allowActions={false} />
+    </RecordPanel>
+  </>;
+}
+
+export function VisitHistory() {
+  const { visits } = useContext(VisitsContext);
+  const location = useLocation();
+  return <>
+    <PageHeader eyebrow="VISITOR WORKSPACE" title="My visits" description="See every request you’ve submitted, or cancel a request that is still pending."
+      action={<NewVisitLink />} />
+    {location.state?.submitted && <Feedback kind="success">Visit request submitted. Its progress will appear here.</Feedback>}
+    <RecordPanel title="Visit history" description="Only you and authorized administrators can see these requests.">
+      <VisitTable visits={visits} emptyTitle="No visit requests yet" emptyText="New requests and completed visits will appear here."
+        emptyAction={<NewVisitLink label="Request a visit" />} />
+    </RecordPanel>
+  </>;
+}
+
+export function NewVisit() {
+  const { user, profile } = useContext(AuthContext);
+  const navigate = useNavigate();
+  const [fields, setFields] = useState({
+    visitorName: profile.displayName ?? '', contactNumber: '', organisation: '', host: '', purpose: '', scheduledAt: '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  function update(event) {
+    const { name, value } = event.target;
+    setFields(previous => ({ ...previous, [name]: value }));
+  }
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    setError('');
+    const scheduledAt = parseVisitTime(fields.scheduledAt);
+    if (!fields.visitorName.trim() || !fields.host.trim() || !fields.purpose.trim()) {
+      setError('Enter your name, host or department, and the purpose of your visit.');
+      return;
+    }
+    if (!scheduledAt || scheduledAt.getTime() <= Date.now()) {
+      setError('Choose a valid future date and time in Indian Standard Time (IST).');
+      return;
+    }
+    if (!navigator.onLine) {
+      setError('You’re offline. Reconnect before submitting your request.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await createVisit(user.uid, { ...fields, scheduledAt });
+      navigate('/visitor/history', { replace: true, state: { submitted: true } });
+    } catch (failure) {
+      setError(visitErrorMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <>
+    <PageHeader back="/visitor" eyebrow="VISITOR WORKSPACE" title="New visit request" description="Tell the security team who you’re visiting and when you’d like to arrive." />
+    <div className="request-layout">
+      <section className="form-panel" aria-labelledby="request-details">
+        <div className="record-header"><div><h2 id="request-details">Visit details</h2><p>Fields marked optional can be left blank.</p></div></div>
+        <form onSubmit={submit} className="request-form">
+          {error && <Feedback>{error}</Feedback>}
+          <div className="form-grid">
+            <label>Visitor name<input name="visitorName" autoComplete="name" value={fields.visitorName} maxLength={limits.visitorName} onChange={update} required /></label>
+            <label>Contact number <span className="optional">(optional)</span><input name="contactNumber" type="tel" autoComplete="tel" value={fields.contactNumber} maxLength={limits.contactNumber} onChange={update} /></label>
+            <label>Organisation <span className="optional">(optional)</span><input name="organisation" autoComplete="organization" value={fields.organisation} maxLength={limits.organisation} onChange={update} /></label>
+            <label>Host or department<input name="host" value={fields.host} maxLength={limits.host} onChange={update} required /></label>
+          </div>
+          <label>Requested date and time<input name="scheduledAt" type="datetime-local" value={fields.scheduledAt} onChange={update} required aria-describedby="timezone-help" /></label>
+          <p className="field-hint" id="timezone-help">Times are entered and displayed in IST (Asia/Kolkata).</p>
+          <label>Purpose<textarea name="purpose" value={fields.purpose} maxLength={limits.purpose} onChange={update} required rows={4} /></label>
+          <div className="form-actions"><Link className="button secondary" to="/visitor">Back</Link>
+            <button type="submit" className="button primary" disabled={busy}>
+              <CalendarPlus size={18} aria-hidden="true" /> {busy ? 'Submitting…' : 'Submit request'}
+            </button>
+          </div>
+        </form>
+      </section>
+      <aside className="request-aside">
+        <div className="tile-icon"><CalendarDays size={22} aria-hidden="true" /></div>
+        <h2>What happens next?</h2>
+        <ol>
+          <li><strong>Submit your visit</strong><span>Your request starts as pending.</span></li>
+          <li><strong>Wait for review</strong><span>Security will approve or reject the request.</span></li>
+          <li><strong>Check My visits</strong><span>You’ll see the latest status and any rejection reason there.</span></li>
+        </ol>
+      </aside>
+    </div>
+  </>;
+}
+
+export function AdminDashboard() {
+  const { visits, error, loading } = useContext(VisitsContext);
+  const { now } = useOutletContext();
+  const counts = loading || error ? null : visitMetrics(visits, dayKey(now));
+  return <>
+    <PageHeader eyebrow="SECURITY OVERVIEW" title="Visitor operations" description="Review requests, monitor occupancy, and track arrivals and departures." action={
+      <Link className="button primary" to="/admin/visits"><ClipboardList size={18} aria-hidden="true" />Manage visits</Link>
+    } />
+    <div className="metric-grid" aria-label="Visitor statistics">
+      <Metric icon={CalendarDays} tone="blue" label="Requests today" count={counts?.requested} detail="Scheduled for today, IST" />
+      <Metric icon={Clock3} tone="amber" label="Pending requests" count={counts?.pending} detail="Awaiting a decision, all dates" />
+      <Metric icon={DoorOpen} tone="green" label="Currently inside" count={counts?.inside} detail="Checked in, all dates" />
+      <Metric icon={CheckCircle2} tone="violet" label="Completed today" count={counts?.completed} detail="Checked out today, IST" />
+    </div>
+    <RecordPanel title="Recent requests" description="Your latest visit requests, newest first."
+      next={<Link className="text-button panel-link" to="/admin/visits">View all visits <ArrowRight size={16} aria-hidden="true" /></Link>}>
+      <VisitTable visits={visits.slice(0, 8)} admin emptyTitle="No visit requests yet" emptyText="Visitor requests will appear here as soon as they’re submitted." />
+    </RecordPanel>
+  </>;
+}
+
+export function ManageVisits() {
+  const { visits, loading, error } = useContext(VisitsContext);
+  const [status, setStatus] = useState('');
+  const [date, setDate] = useState('');
+  const [search, setSearch] = useState('');
+  const active = status || date || search.trim();
+  const filtered = filterVisits(visits, status, date, search);
+  function clear() {
+    setStatus('');
+    setDate('');
+    setSearch('');
+  }
+  return <>
+    <PageHeader eyebrow="SECURITY WORKSPACE" title="Visitor management" description="Search, review and update visitor records in real time." />
+    <RecordPanel title="All visits" description="Manage requests from approval through check-out.">
+      <div className="filter-bar">
+        <label className="search-field">Search visits
+          <div className="input-with-icon"><Search size={18} aria-hidden="true" /><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, host, or purpose" /></div>
+        </label>
+        <label>Status<select value={status} onChange={event => setStatus(event.target.value)}>
+          <option value="">All statuses</option>
+          {Object.entries(statusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+        </select></label>
+        <label>Scheduled date (IST)<input type="date" value={date} onChange={event => setDate(event.target.value)} /></label>
+        <button type="button" className="button secondary" onClick={clear} disabled={!active}>Clear filters</button>
+      </div>
+      {!loading && !error && <p className="record-count" role="status">{filtered.length} {filtered.length === 1 ? 'visit' : 'visits'}{active ? ` of ${visits.length}` : ''}</p>}
+      <VisitTable visits={filtered} admin emptyTitle={active ? 'No matching visits' : 'No visit requests yet'}
+        emptyText={active ? 'Try a different name, status, or date.' : 'When a visitor submits a request, it will appear here.'}
+        emptyAction={active ? <button type="button" className="button secondary" onClick={clear}>Clear filters</button> : null} />
+    </RecordPanel>
+  </>;
+}
