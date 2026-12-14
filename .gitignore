@@ -1,4 +1,6 @@
 node_modules/
+.verification/
+.verification-cache/
 dist/
 dist-demo/
 .env
