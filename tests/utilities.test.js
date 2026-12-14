@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { visitsCsv } from '../src/lib/csv.js';
 import { isUpcomingVisit, recentActivity } from '../src/lib/visitViews.js';
-import { dayKey, parseVisitTime } from '../src/lib/time.js';
+import { dayKey, nextVisitTime, parseVisitTime } from '../src/lib/time.js';
 
 test('visit dates use IST and reject invalid calendar input', () => {
   assert.equal(dayKey(new Date('2026-12-14T18:30:00Z')), '2026-12-15');
@@ -10,6 +10,31 @@ test('visit dates use IST and reject invalid calendar input', () => {
   for (const invalid of ['2027-02-30T12:00', '2027-13-01T12:00', '2027-01-01T25:00', '', 'invalid']) {
     assert.equal(parseVisitTime(invalid), null);
   }
+});
+
+test('the next selectable IST minute is strictly in the future, including at minute boundaries', () => {
+  for (const [now, expected] of [
+    ['2026-12-14T04:30:00.000Z', '2026-12-14T10:01'],
+    ['2026-12-14T04:30:00.001Z', '2026-12-14T10:01'],
+    ['2026-12-14T04:30:59.999Z', '2026-12-14T10:01'],
+    ['2026-12-14T06:29:59.999Z', '2026-12-14T12:00'],
+  ]) {
+    const current = new Date(now);
+    const result = nextVisitTime(current);
+    assert.equal(result, expected);
+    assert.ok(parseVisitTime(result).getTime() > current.getTime());
+    assert.ok(parseVisitTime(result).getTime() - current.getTime() <= 60_000);
+  }
+});
+
+test('IST picker minimum rolls over midnight, month, leap day and year correctly', () => {
+  for (const [now, expected] of [
+    ['2026-12-14T18:29:59.999Z', '2026-12-15T00:00'],
+    ['2026-12-14T18:30:00.000Z', '2026-12-15T00:01'],
+    ['2026-04-30T18:29:59.999Z', '2026-05-01T00:00'],
+    ['2028-02-28T18:29:59.999Z', '2028-02-29T00:00'],
+    ['2026-12-31T18:29:59.999Z', '2027-01-01T00:00'],
+  ]) assert.equal(nextVisitTime(new Date(now)), expected);
 });
 
 test('upcoming view includes active occupancy and excludes past or terminal visits', () => {
