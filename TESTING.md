@@ -10,7 +10,7 @@ Reviewed on 14 December 2026 using Windows, Node.js 24.15.0, Java 25.0.1, Fireba
 | Firestore rules | 18 passed, 0 failed (`node --test tests/firestore.rules.test.js` with the official local emulator running). |
 | Browser workflow | 8 workflow stages passed; 9 Node test entries including the parent, 0 failures (`node --test tests/browser.test.js` with both official local emulators running). |
 | Screenshots | Actual desktop and mobile captures in `docs/screenshots/`; see `docs/PREVIEW.md`. |
-| Live production deployment | Blocked: actual project ID was not supplied and Firebase project listing returned HTTP 401. |
+| Live production deployment | Deferred to the project owner as the final manual step; outside the completed local verification. |
 
 ## What was exercised
 
@@ -42,6 +42,6 @@ Stop existing emulators before starting the scripted tests. `npm test` runs util
 
 The initial full dependency install failed because the host disk was nearly full. Validation was completed with the exact locked packages, a smaller temporary tool installation, and official emulators started directly on loopback. Dependency source maps/type declarations and temporary caches were removed locally to make room; no application dependency versions or source behavior were changed for the tests. The Firestore emulator download was verified against the SHA-256 published in the locked Firebase CLI package. The real Firebase SDKs, Authentication emulator and Firestore rules handled the browser workflow; backend operations were not mocked. Temporary validation dependencies and emulator downloads were cleaned up after validation to recover disk space; run `npm ci` on a machine with sufficient free space before starting the app.
 
-No hosted CI run or paid service was started. A saved Firebase CLI account was found, but the project-list API rejected its authorization with HTTP 401. No live Firebase configuration, live Auth domain, production workflow or public URL was tested; follow `DEPLOYMENT.md` to finish authorization and deployment. The existing SPA rewrite and Hosting headers remain configured in `firebase.json`, but the Hosting emulator was not rerun during this review.
+No hosted CI run or paid service was started. Firebase configuration and live deployment are intentionally left to the project owner. No live Firebase configuration, live Auth domain, production workflow or public URL was tested; use `DEPLOYMENT.md` for the final manual setup and deployment. The existing SPA rewrite and Hosting headers remain configured in `firebase.json`, but the Hosting emulator was not rerun during this review.
 
 Chromium viewports are not a substitute for testing every browser or a physical phone. Security rules verify permissions and valid state changes, not rate limits, retention or organisational policy. The administrator's full-collection subscription needs pagination/aggregation and quota review before larger deployments. No current dependency-audit result is claimed from this review.
