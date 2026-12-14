@@ -1,4 +1,4 @@
-import { doc, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { doc, runTransaction, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 
 export async function ensureVisitorProfile(account, displayName) {
@@ -16,4 +16,10 @@ export async function ensureVisitorProfile(account, displayName) {
       createdAt: serverTimestamp(),
     });
   });
+}
+
+export async function updateProfileName(uid, displayName) {
+  const name = displayName.trim();
+  if (!name || name.length > 100) throw new Error('Enter your full name (up to 100 characters).');
+  await updateDoc(doc(db, 'users', uid), { displayName: name });
 }
