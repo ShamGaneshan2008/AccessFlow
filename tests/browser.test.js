@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
+import { test } from 'node:test'
+import { chromium } from 'playwright'
+import { provisionDemoAdmin } from '../scripts/seed-demo.js'
+
+const base = 'http://127.0.0.1:5178'
+const pw = 'LocalTestOnly!2026'
+const labels = (page, text) => page.getByLabel(new RegExp(text, 'i')).first()
+
+async function waitForServer() {
+  for (let i = 0; i < 80; i++) {
+    if (await fetch(base).then(r => r.ok).catch(() => false)) return
+    await delay(250)
+  }
+  throw new Error('Vite did not start')
+}
+
+function futureIst() {
+  const nextDay = new Date(Date.now() + (24 * 60 + 330) * 60_000)
+  return nextDay.toISOString().slice(0, 10) + 'T14:00'
+}
+
+test('real Firebase browser flow: requests, live lifecycle, roles and responsive UI', { timeout: 150_000 }, async (t) => {
+  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'demo', '--host', '127.0.0.1', '--port', '5178', '--strictPort'], { stdio: 'inherit' })
+  t.after(() => server.kill('SIGTERM'))
+  await waitForServer()
+  const browser = await chromium.launch({
+    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}),
+    args: ['--no-sandbox'],
+  })
+  t.after(() => browser.close())
+  const visitorContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const adminContext = await browser.newContext()
+  const outsiderContext = await browser.newContext()
+  const visitor = await visitorContext.newPage()
+  const admin = await adminContext.newPage()
+  const adminDashboard = await adminContext.newPage()
+  const outsider = await outsiderContext.newPage()
+  const pageErrors = []
+  let firstFailure = false
+  for (const page of [visitor, admin, adminDashboard, outsider]) {
+    page.setDefaultTimeout(12_000)
+    page.on('pageerror', error => pageErrors.push(error.message))
+  }
+
+  const id = Date.now()
+  const visitorEmail = `visitor-${id}@accessflow.example`
+  const adminCredentials = await provisionDemoAdmin(`admin-${id}@accessflow.example`)
+  const allowed = `Campus tour ${id}`
+  const cancelled = `Workshop visit ${id}`
+  const rejected = `Fixture visit ${id}`
+  const button = (page, name) => page.getByRole('button', { name, exact: true })
+
+  async function register(page, name, email) {
+    await page.goto(base + '/register')
+    await labels(page, 'Full name').fill(name)
+    await labels(page, 'Email address').fill(email)
+    await page.locator('input[name=password]').fill(pw)
+    await button(page, 'Create account').click()
+    await page.waitForURL('**/visitor')
+  }
+
+  async function createVisit(purpose) {
+    await visitor.goto(base + '/visitor/new')
+    await labels(visitor, 'Visitor name').fill('Taylor Demo')
+    await labels(visitor, 'Host or department').fill('Facilities team')
+    await labels(visitor, 'Purpose').fill(purpose)
+    const scheduled = visitor.locator('input[type="datetime-local"]')
+    if (await scheduled.count()) {
+      await scheduled.fill(futureIst())
+    } else {
+      await visitor.locator('input[type="date"]').fill(futureIst().slice(0, 10))
+      await visitor.locator('input[type="time"]').fill('14:00')
+    }
+    await button(visitor, 'Submit request').click()
+    await visitor.waitForURL('**/visitor/history')
+  }
+
+  function row(page, purpose) {
+    return page.getByRole('row').filter({ hasText: purpose })
+  }
+
+  async function confirm(page, entry, action, reason) {
+    await button(entry, action).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.waitFor({ state: 'visible' })
+    if (reason) await labels(dialog, 'reason').fill(reason)
+    await button(dialog, action).click()
+    await dialog.waitFor({ state: 'hidden' })
+  }
+
+  async function status(entry, statusText) {
+    await entry.getByText(statusText, { exact: true }).first().waitFor()
+  }
+
+  async function stage(name, run) {
+    await t.test(name, { skip: firstFailure ? 'Earlier workflow step failed' : false }, async () => {
+      try {
+        await run()
+      } catch (error) {
+        firstFailure = true
+        for (const page of [visitor, admin, adminDashboard, outsider]) {
+          const state = await page.locator('body').innerText({ timeout: 1000 }).catch(() => '')
+          console.error('Browser diagnostics:', page.url(), state.slice(0, 400))
+        }
+        console.error('Uncaught page errors:', pageErrors)
+        throw error
+      }
+    })
+  }
+
+  await stage('signed-out deep link, registration and role redirect', async () => {
+    await visitor.goto(base + '/visitor')
+    await visitor.waitForURL('**/login')
+    await register(visitor, 'Taylor Demo', visitorEmail)
+    await visitor.goto(base + '/admin')
+    await visitor.waitForURL('**/visitor')
+    assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
+  })
+
+  await stage('admin signs in and sees a visitor request live', async () => {
+    await admin.goto(base + '/login')
+    await labels(admin, 'Email address').fill(adminCredentials.email)
+    await admin.locator('input[name=password]').fill(adminCredentials.password)
+    await button(admin, 'Sign in').click()
+    await admin.waitForURL('**/admin')
+    await adminDashboard.goto(base + '/admin')
+    await admin.goto(base + '/admin/visits')
+    await createVisit(allowed)
+    await status(row(admin, allowed), 'Pending')
+    await status(row(visitor, allowed), 'Pending')
+    await adminDashboard.locator('article').filter({ hasText: 'Pending requests' }).getByText('1', { exact: true }).waitFor()
+    await labels(admin, 'Search visits').fill(allowed.toUpperCase())
+    await status(row(admin, allowed), 'Pending')
+    await admin.getByRole('combobox', { name: 'Status' }).selectOption('approved')
+    await admin.getByText('No matching visits', { exact: true }).waitFor()
+    await admin.getByRole('combobox', { name: 'Status' }).selectOption('pending')
+    await labels(admin, 'Scheduled date').fill(futureIst().slice(0, 10))
+    await status(row(admin, allowed), 'Pending')
+    await button(admin, 'Clear filters').first().click()
+  })
+
+  await stage('visitor receives approval, arrival and checkout live', async () => {
+    const record = row(admin, allowed)
+    const mine = row(visitor, allowed)
+    for (const [action, statusText] of [['Approve', 'Approved'], ['Check in', 'Checked in'], ['Check out', 'Checked out']]) {
+      await confirm(admin, record, action)
+      await status(record, statusText)
+      await status(mine, statusText)
+      if (statusText === 'Checked in') {
+        await adminDashboard.locator('article').filter({ hasText: 'Currently inside' }).getByText('1', { exact: true }).waitFor()
+      }
+    }
+    assert.equal(await button(mine, 'Cancel request').count(), 0)
+    await mine.getByText(/^In:/).waitFor()
+    await mine.getByText(/^Out:/).waitFor()
+    assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
+    await adminDashboard.locator('article').filter({ hasText: 'Completed today' }).getByText('1', { exact: true }).waitFor()
+    await adminDashboard.locator('article').filter({ hasText: 'Currently inside' }).getByText('0', { exact: true }).waitFor()
+    await visitor.reload()
+    await visitor.waitForURL('**/visitor/history')
+    await status(mine, 'Checked out')
+  })
+
+  await stage('visitor cancels pending request and admin can reject another', async () => {
+    await createVisit(cancelled)
+    await confirm(visitor, row(visitor, cancelled), 'Cancel request')
+    await status(row(admin, cancelled), 'Cancelled')
+    await createVisit(rejected)
+    await confirm(admin, row(admin, rejected), 'Reject', 'Fixture only')
+    await status(row(visitor, rejected), 'Rejected')
+  })
+
+  await stage('separate visitor cannot see other records; logout clears access', async () => {
+    await register(outsider, 'Jordan Demo', `other-${id}@accessflow.example`)
+    await outsider.goto(base + '/visitor/history')
+    await outsider.getByText(/no visit requests yet/i).first().waitFor()
+    assert.equal(await outsider.getByText(allowed, { exact: true }).count(), 0)
+    await visitor.getByRole('button', { name: /sign out|log out/i }).first().click()
+    await visitor.goto(base + '/visitor/history')
+    await visitor.waitForURL('**/login')
+  })
+  await stage('invalid login and duplicate registration show useful errors', async () => {
+    await labels(visitor, 'Email address').fill(visitorEmail)
+    await visitor.locator('input[name=password]').fill('IncorrectPassword')
+    await button(visitor, 'Sign in').click()
+    await visitor.getByText('The email address or password is incorrect.', { exact: true }).waitFor()
+    await visitor.goto(base + '/register')
+    await labels(visitor, 'Full name').fill('Duplicate Demo')
+    await labels(visitor, 'Email address').fill(visitorEmail)
+    await visitor.locator('input[name=password]').fill(pw)
+    await button(visitor, 'Create account').click()
+    await visitor.getByText('An account already uses this email address. Try signing in instead.', { exact: true }).waitFor()
+  })
+  assert.deepEqual(pageErrors, [], 'Browser should not have uncaught JS errors')
+})

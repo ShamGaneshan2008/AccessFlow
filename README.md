@@ -55,3 +55,14 @@ Stop running emulators before launching tests, since the test scripts use the sa
 - The admin listener reads all demo visits to derive live statistics. This is a small-project approach, not a claim of production scalability. Before real visitor data is collected, define retention and access policies, monitor usage within Spark quotas and review protections against abuse. Keep production accounts and records out of test fixtures.
 
 See SPECIFICATION.md for the original project requirements.
+
+## Repository transfer
+
+If you received the delivery archive rather than a GitHub link, extract it. The `AccessFlow/` folder contains the source. To preserve all commits, clone the included bundle from the extracted directory:
+
+```powershell
+git clone .\AccessFlow.bundle AccessFlowRepo
+cd AccessFlowRepo
+```
+
+See the official [Emulator Suite setup](https://firebase.google.com/docs/emulator-suite/install_and_configure) and [Firebase Hosting documentation](https://firebase.google.com/docs/hosting) for platform-specific details.
