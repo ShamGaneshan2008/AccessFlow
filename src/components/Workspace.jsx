@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react';
 import {
-  CalendarClock, ClipboardList, LayoutDashboard, LogOut, Plus, ShieldAlert, ShieldCheck, UserRound,
+  CalendarClock, ClipboardList, LayoutDashboard, LogOut, Plus, Settings, ShieldAlert, ShieldCheck, UserRound,
 } from 'lucide-react';
 import { NavLink, Navigate, Outlet } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
@@ -77,10 +77,12 @@ const visitorNav = [
   { to: '/visitor', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/visitor/new', label: 'New request', icon: Plus },
   { to: '/visitor/history', label: 'My visits', icon: ClipboardList },
+  { to: '/visitor/settings', label: 'Profile & settings', icon: Settings },
 ];
 const adminNav = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/admin/visits', label: 'Visitor management', icon: ClipboardList },
+  { to: '/admin/settings', label: 'Profile & settings', icon: Settings },
 ];
 
 export function Workspace() {
