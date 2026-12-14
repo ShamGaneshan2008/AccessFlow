@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { mkdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
@@ -52,9 +54,24 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
   const cancelled = `Workshop visit ${id}`
   const rejected = `Fixture visit ${id}`
   const button = (page, name) => page.getByRole('button', { name, exact: true })
+  const screenshots = process.env.ACCESSFLOW_SCREENSHOTS_DIR
+  if (screenshots) await mkdir(screenshots, { recursive: true })
+  async function capture(page, filename) {
+    if (!screenshots) return
+    const previous = page.viewportSize()
+    try {
+      if (!filename.includes('mobile')) await page.setViewportSize({ width: 1440, height: 960 })
+      await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo(0, 0) })
+      await page.screenshot({ path: join(screenshots, filename + '.png'), fullPage: true, animations: 'disabled' })
+    } finally {
+      await page.setViewportSize(previous)
+    }
+  }
 
   async function register(page, name, email) {
     await page.goto(base + '/register')
+    await labels(page, 'Full name').waitFor()
+    await capture(page, 'registration')
     await labels(page, 'Full name').fill(name)
     await labels(page, 'Email address').fill(email)
     await page.locator('input[name=password]').fill(pw)
@@ -74,6 +91,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await visitor.locator('input[type="date"]').fill(futureIst().slice(0, 10))
       await visitor.locator('input[type="time"]').fill('14:00')
     }
+    await capture(visitor, 'new-visit')
     await button(visitor, 'Submit request').click()
     await visitor.waitForURL('**/visitor/history')
   }
@@ -112,12 +130,31 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
   }
 
   await stage('signed-out deep link, registration and role redirect', async () => {
+    await visitor.goto(base)
+    await visitor.getByRole('heading', { name: /Make every visit/ }).waitFor()
+    await capture(visitor, 'landing')
     await visitor.goto(base + '/visitor')
     await visitor.waitForURL('**/login')
     await register(visitor, 'Taylor Demo', visitorEmail)
     await visitor.goto(base + '/admin')
     await visitor.waitForURL('**/visitor')
     assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
+    await capture(visitor, 'visitor-dashboard')
+  })
+
+  await stage('profile editing persists and prefills new visit requests', async () => {
+    await visitor.goto(base + '/visitor/settings')
+    await labels(visitor, 'Full name').fill('   ')
+    await button(visitor, 'Save profile').click()
+    await visitor.getByText('Enter your full name.', { exact: true }).waitFor()
+    await labels(visitor, 'Full name').fill('Taylor Updated')
+    await button(visitor, 'Save profile').click()
+    await visitor.getByText('Profile updated.', { exact: true }).waitFor()
+    await capture(visitor, 'settings')
+    await visitor.reload()
+    assert.equal(await labels(visitor, 'Full name').inputValue(), 'Taylor Updated')
+    await visitor.goto(base + '/visitor/new')
+    assert.equal(await labels(visitor, 'Visitor name').inputValue(), 'Taylor Updated')
   })
 
   await stage('an account without a profile can finish registration after reload', async () => {
@@ -151,6 +188,8 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
 
   await stage('admin signs in and sees a visitor request live', async () => {
     await admin.goto(base + '/login')
+    await labels(admin, 'Email address').waitFor()
+    await capture(admin, 'login')
     await labels(admin, 'Email address').fill(adminCredentials.email)
     await admin.locator('input[name=password]').fill(adminCredentials.password)
     await button(admin, 'Sign in').click()
@@ -169,7 +208,19 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await admin.getByRole('combobox', { name: 'Status' }).selectOption('pending')
     await labels(admin, 'Scheduled date').fill(futureIst().slice(0, 10))
     await status(row(admin, allowed), 'Pending')
+    const downloadEvent = admin.waitForEvent('download')
+    await button(admin, 'Export CSV').click()
+    const download = await downloadEvent
+    assert.match(download.suggestedFilename(), /^accessflow-visits-\d{4}-\d{2}-\d{2}\.csv$/)
+    const exported = await readFile(await download.path(), 'utf8')
+    assert.ok(exported.includes(allowed))
+    assert.equal(exported.trim().split('\r\n').length, 2, 'Export contains the header and only the filtered request')
     await button(admin, 'Clear filters').first().click()
+    await capture(admin, 'management')
+    await admin.setViewportSize({ width: 390, height: 844 })
+    assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
+    await capture(admin, 'management-mobile')
+    await admin.setViewportSize({ width: 1280, height: 720 })
   })
 
   await stage('visitor receives approval, arrival and checkout live', async () => {
@@ -193,6 +244,21 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await visitor.waitForURL('**/visitor/history')
     await status(mine, 'Checked out')
     assert.equal(await visitor.getByText('Visit request submitted. Its progress will appear here.', { exact: true }).count(), 0, 'A page refresh must not show an old submission confirmation')
+    await button(visitor, 'Upcoming & active').click()
+    assert.equal(await row(visitor, allowed).count(), 0)
+    await button(visitor, 'Previous visits').click()
+    await status(mine, 'Checked out')
+    await button(visitor, 'All visits').click()
+    await capture(visitor, 'mobile')
+    await visitor.setViewportSize({ width: 1440, height: 960 })
+    await capture(visitor, 'history')
+    await visitor.goto(base + '/visitor')
+    await visitor.getByRole('heading', { name: 'Welcome, Taylor', exact: true }).waitFor()
+    await capture(visitor, 'visitor-dashboard')
+    await visitor.goto(base + '/visitor/history')
+    await visitor.setViewportSize({ width: 390, height: 844 })
+    await adminDashboard.getByRole('heading', { name: 'Recent activity', exact: true }).waitFor()
+    await capture(adminDashboard, 'admin-dashboard')
   })
 
   await stage('visitor cancels pending request and admin can reject another', async () => {
