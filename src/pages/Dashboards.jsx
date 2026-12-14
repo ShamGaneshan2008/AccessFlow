@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import {
   ArrowRight, CalendarDays, CalendarPlus, CheckCircle2, ClipboardList, Clock3, DoorOpen, Plus, Search,
 } from 'lucide-react';
@@ -59,11 +59,23 @@ export function VisitorDashboard() {
 
 export function VisitHistory() {
   const { visits } = useContext(VisitsContext);
-  const location = useLocation();
+  const { pathname, search, hash, state } = useLocation();
+  const navigate = useNavigate();
+  const [showConfirmation, setShowConfirmation] = useState(() => state?.submitted === true);
+  const submitted = state?.submitted === true;
+  useEffect(() => {
+    // Consume this navigation flag; browser history state otherwise survives reload.
+    if (submitted) navigate({ pathname, search, hash }, { replace: true, state: null });
+  }, [submitted, pathname, search, hash, navigate]);
+  useEffect(() => {
+    if (!showConfirmation) return;
+    const timer = setTimeout(() => setShowConfirmation(false), 6000);
+    return () => clearTimeout(timer);
+  }, [showConfirmation]);
   return <>
     <PageHeader eyebrow="VISITOR WORKSPACE" title="My visits" description="See every request you’ve submitted, or cancel a request that is still pending."
       action={<NewVisitLink />} />
-    {location.state?.submitted && <Feedback kind="success">Visit request submitted. Its progress will appear here.</Feedback>}
+    {showConfirmation && <Feedback kind="success">Visit request submitted. Its progress will appear here.</Feedback>}
     <RecordPanel title="Visit history" description="Only you and authorized administrators can see these requests.">
       <VisitTable visits={visits} emptyTitle="No visit requests yet" emptyText="New requests and completed visits will appear here."
         emptyAction={<NewVisitLink label="Request a visit" />} />

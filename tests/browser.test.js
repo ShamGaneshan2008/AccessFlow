@@ -129,6 +129,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await adminDashboard.goto(base + '/admin')
     await admin.goto(base + '/admin/visits')
     await createVisit(allowed)
+    await visitor.getByText('Visit request submitted. Its progress will appear here.', { exact: true }).waitFor()
     await status(row(admin, allowed), 'Pending')
     await status(row(visitor, allowed), 'Pending')
     await adminDashboard.locator('article').filter({ hasText: 'Pending requests' }).getByText('1', { exact: true }).waitFor()
@@ -162,6 +163,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await visitor.reload()
     await visitor.waitForURL('**/visitor/history')
     await status(mine, 'Checked out')
+    assert.equal(await visitor.getByText('Visit request submitted. Its progress will appear here.', { exact: true }).count(), 0, 'A page refresh must not show an old submission confirmation')
   })
 
   await stage('visitor cancels pending request and admin can reject another', async () => {
