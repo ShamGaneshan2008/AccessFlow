@@ -1,17 +1,14 @@
-# Production deployment handoff
+# Final manual step — Firebase configuration and deployment
 
 ## Current status
 
 The production build, utility tests, Firestore security rules and complete local browser workflow have been verified. The included screenshots use the official Firebase emulators; they are not screenshots of a live deployment.
 
-Production deployment is blocked by two concrete items:
-
-1. The supplied project ID is still `[INSERT ACTUAL PROJECT ID]`, not a usable Firebase project ID. No project has been selected by guessing.
-2. An existing Firebase CLI account was detected, but listing its projects returned **HTTP 401: invalid authentication credentials**. Renewed CLI authorization is needed. No credentials are recorded in this repository.
+Firebase configuration and production deployment are intentionally deferred to the project owner. The application overview, implementation, local tests and screenshot preview are delivered independently of this final manual step. No further Firebase account access or deployment is requested for the current handoff.
 
 No paid billing or hosted CI runs were enabled, and no live database or Hosting site was changed.
 
-## Remaining authorization and configuration
+## Manual authorization and configuration
 
 1. In the Firebase console, open the dedicated AccessFlow project and copy **Project settings → General → Project ID**. Verify that its plan is **Spark**; do not upgrade or link a billing account.
 2. At the repository root, renew the CLI login and confirm the project is listed:
