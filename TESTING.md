@@ -1,5 +1,26 @@
 # AccessFlow verification
 
+## Production verification — 14 December 2026
+
+Verified the real website at [https://acessflow-7474b.web.app](https://acessflow-7474b.web.app), connected to project `acessflow-7474b`.
+
+| Production check | Result |
+| --- | --- |
+| Current lint/build | Passed with the real production Web SDK configuration. |
+| Utility tests | 4 passed. |
+| Live browser workflow | All 8 stages passed; 9 Node entries including the parent, 0 failures. |
+| Direct live security checks | All 9 passed, including unauthorized reads, role escalation, self-approval and invalid transitions. |
+| Permanent administrator | Live login, dashboard, logout and protected-route checks passed. |
+| Console errors | No uncaught page errors during live browser checks. |
+| HTTPS/SPA routes | Root, login, registration, visitor history, administrator management and unknown routes served the SPA successfully with configured security headers. |
+| Deployment verification | Released rules match the repository; index configuration deployed; Hosting release finalized. |
+| Test cleanup | Removed 4 isolated verification accounts and 4 visits; preserved the permanent administrator. |
+| Free-plan verification | Billing disabled, no linked billing account, Standard free-tier database in Mumbai, paid recovery disabled. |
+
+Live checks covered registration/recovery, invalid login and duplicate registration, profile updates, visit creation, approval/rejection, cancellation, check-in/out, real-time records and statistics, timestamp display, search/filtering, CSV download, visitor isolation, browser refresh and desktop/mobile layouts. Real Firebase services handled these requests; no backend operations were mocked. See [DEPLOYMENT.md](DEPLOYMENT.md) for release identifiers and configuration.
+
+## Earlier local regression verification
+
 Reviewed on 14 December 2026 using Windows, Node.js 24.15.0, Java 25.0.1, Firebase CLI/Auth emulator 15.39.0, Firestore emulator 1.22.0 and Playwright 1.66.0 with installed Chrome in headless mode.
 
 | Check | Result |
@@ -10,7 +31,7 @@ Reviewed on 14 December 2026 using Windows, Node.js 24.15.0, Java 25.0.1, Fireba
 | Firestore rules | 18 passed, 0 failed (`node --test tests/firestore.rules.test.js` with the official local emulator running). |
 | Browser workflow | 8 workflow stages passed; 9 Node test entries including the parent, 0 failures (`node --test tests/browser.test.js` with both official local emulators running). |
 | Screenshots | Actual desktop and mobile captures in `docs/screenshots/`; see `docs/PREVIEW.md`. |
-| Live production deployment | Deferred to the project owner as the final manual step; outside the completed local verification. |
+| Live production deployment | Subsequently completed and verified; see the production results above. |
 
 ## What was exercised
 
@@ -40,8 +61,8 @@ Stop existing emulators before starting the scripted tests. `npm test` runs util
 
 ## Environment and remaining limits
 
-The initial full dependency install failed because the host disk was nearly full. Validation was completed with the exact locked packages, a smaller temporary tool installation, and official emulators started directly on loopback. Dependency source maps/type declarations and temporary caches were removed locally to make room; no application dependency versions or source behavior were changed for the tests. The Firestore emulator download was verified against the SHA-256 published in the locked Firebase CLI package. The real Firebase SDKs, Authentication emulator and Firestore rules handled the browser workflow; backend operations were not mocked. Temporary validation dependencies and emulator downloads were cleaned up after validation to recover disk space; run `npm ci` on a machine with sufficient free space before starting the app.
+The earlier local review used the exact locked packages and official emulators, with a smaller temporary tool installation because the system disk was nearly full. The Firestore emulator archive was verified against the pinned Firebase CLI's SHA-256. For production deployment, the complete locked toolchain was installed on D: and linked to the existing workspace to avoid exhausting C:. No application dependency versions or features were changed.
 
-No hosted CI run or paid service was started. Firebase configuration and live deployment are intentionally left to the project owner. No live Firebase configuration, live Auth domain, production workflow or public URL was tested; use `DEPLOYMENT.md` for the final manual setup and deployment. The existing SPA rewrite and Hosting headers remain configured in `firebase.json`, but the Hosting emulator was not rerun during this review.
+No hosted CI run or paid service was started. Live Firebase configuration, authorized domains, production workflows, public URL, SPA rewrites and Hosting headers were verified during the production deployment. Private OAuth credentials and administrator passwords are excluded from Git.
 
 Chromium viewports are not a substitute for testing every browser or a physical phone. Security rules verify permissions and valid state changes, not rate limits, retention or organisational policy. The administrator's full-collection subscription needs pagination/aggregation and quota review before larger deployments. No current dependency-audit result is claimed from this review.
