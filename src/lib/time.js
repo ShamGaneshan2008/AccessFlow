@@ -8,6 +8,9 @@ const stampFormat = new Intl.DateTimeFormat('en-IN', {
 const longDateFormat = new Intl.DateTimeFormat('en-IN', {
   timeZone, weekday: 'long', day: 'numeric', month: 'long',
 });
+const inputTimeFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
 
 export function asDate(value) {
   const date = value?.toDate?.() ?? value;
@@ -28,6 +31,12 @@ export function formatStamp(value) {
 
 export function formatDashboardDate(value) {
   return longDateFormat.format(value);
+}
+
+export function nextVisitTime(now = new Date()) {
+  // datetime-local uses whole minutes; even an exact minute must advance.
+  const next = new Date((Math.floor(now.getTime() / 60_000) + 1) * 60_000);
+  return `${dayKey(next)}T${inputTimeFormat.format(next)}`;
 }
 
 export function parseVisitTime(input) {
