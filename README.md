@@ -31,7 +31,7 @@ npx firebase deploy --project YOUR_PROJECT_ID --only firestore:rules,firestore:i
 
 Use the same project ID as `VITE_FIREBASE_PROJECT_ID`. The project must already exist; do not run `firebase init` in this repository. Hosting serves `dist/` and rewrites application deep links to `index.html`. Before inviting anyone, check the CLI result, sign in via the reported Hosting URL, refresh a protected deep link, and run through a synthetic visitor request. If the project hosts another app, verify that this is the correct Hosting site before deploying. This repository does not deploy automatically.
 
-For a local Hosting check without access to a real project, start the Hosting emulator and run `npm run build:demo -- --outDir dist`; open http://127.0.0.1:5000 in a new browser profile. This puts an emulator-connected build in `dist/`. **Never publish that build.** Rerun `npm run build` with the real project configuration before any deployment.
+For a local Hosting rewrite check, run `npm run build` and start the Hosting emulator with `npm run emulators`. Open http://127.0.0.1:5000/visitor/history. Without a live configuration, the page shows the setup message instead of an HTTP 404. Use `npm run dev:demo` for the full local Auth and Firestore workflow; production builds do not connect to emulators.
 
 ## Verify
 
