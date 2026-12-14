@@ -1,24 +1,47 @@
 # AccessFlow verification
 
-Verified on 14 December 2026 using Node.js 24.24.0, Java 21, Firebase CLI 15.39.0, Playwright and headless Chromium 158.
+Reviewed on 14 December 2026 using Windows, Node.js 24.15.0, Java 25.0.1, Firebase CLI/Auth emulator 15.39.0, Firestore emulator 1.22.0 and Playwright 1.66.0 with installed Chrome in headless mode.
 
 | Check | Result |
 | --- | --- |
-| Lint — `npm run lint` | Pass |
-| Production build — `npm run build` | Pass. Missing Firebase config displays a setup message. |
-| Firestore rules — `npm test` | 17 passed, 0 failed. |
-| Browser integration — `npm run test:e2e` | Six workflow stages passed (seven Node test entries including the parent). |
-| Firebase Hosting emulator | Protected deep link returned the SPA HTML with HTTP 200 and configured security headers. |
-| Runtime dependency audit — `npm audit --omit=dev` | No advisories reported at the time of the run. |
-| Full dependency audit — `npm audit` | 14 moderate findings remain in the Firebase CLI development dependency tree; no high or critical findings after updating its archive dependency. |
+| ESLint | Passed using `node node_modules/eslint/bin/eslint.js .`. |
+| Production build | Passed using `node node_modules/vite/bin/vite.js build`. |
+| Utility tests | 4 passed, 0 failed (`npm run test:unit`). |
+| Firestore rules | 18 passed, 0 failed (`node --test tests/firestore.rules.test.js` with the official local emulator running). |
+| Browser workflow | 8 workflow stages passed; 9 Node test entries including the parent, 0 failures (`node --test tests/browser.test.js` with both official local emulators running). |
+| Screenshots | Actual desktop and mobile captures in `docs/screenshots/`; see `docs/PREVIEW.md`. |
+| Live production deployment | Blocked: actual project ID was not supplied and Firebase project listing returned HTTP 401. |
 
-Browser tests used a synthetic visitor, a different visitor, and a console-equivalent trusted administrator in separate browser contexts. They verified registration, login, friendly duplicate and invalid credential errors, deep-link guards, refresh persistence, logout, live request and status updates, approvals, rejection with a reason, pending cancellation, check-in and check-out, timestamp display, live admin counts, search, date and status filters, visitor isolation and a 390-pixel viewport. The test asserts no uncaught browser errors and checks that the visit-submitted confirmation appears after submission but does not replay on reload. Firebase Auth and Firestore calls were served by the official local emulators, not mocked.
+## What was exercised
 
-Rules tests covered access without authentication, cross-user access, trusted admin access, role immutability, strict profile and request schema, state transitions, immutable visitor details, audit fields, terminal states, client deletion denial and default denial. The emulator logs permission denials for negative tests; these are expected.
+- Signed-out protected deep links, registration, role redirects, sign-in/out and friendly invalid-login/duplicate-registration errors.
+- Recovery for an Auth account whose initial Firestore profile was never created, including after page reload.
+- Profile display-name validation, persistence and prefilling of new visit requests. Existing visits preserve their original name.
+- Request creation and live propagation to a separate administrator session.
+- Approval, rejection with a reason, pending cancellation, check-in/out, displayed timestamps, occupancy and completed-today counts.
+- Page-refresh persistence and submission confirmation that does not replay after reload.
+- Visitor isolation, immutable role/account fields, denied anonymous/cross-user writes, strict schemas, server audit metadata, denied deletion and invalid lifecycle transitions.
+- Search, status/date filtering, upcoming/active and previous views, and a CSV download containing only the filtered request.
+- CSV quoting, multiline content, Unicode and spreadsheet formula prefixes; IST calendar boundaries and invalid dates; activity event ordering.
+- Visitor and administrator layouts at a 390-pixel viewport, desktop screenshot captures and no uncaught browser page errors.
 
-## Residual risks and verification limits
+## Reproduce normally
 
-- No live Firebase project, hosting URL, or production callback was tested. A successful build and emulator run do not prove live deployment.
-- Firebase CLI advisories do not ship in the Vite browser bundle. Keep the CLI up to date, run the emulators on loopback, and do not feed the development tools untrusted inputs or archives. The archive override is scoped to that CLI and can be removed once Firebase CLI ships a patched version.
-- The admin dashboard reads authorized visit records to derive counts, and this MVP does not include rate limiting, retention automation or abuse monitoring. Review these before general public use or real visitor-data collection. Use Firebase quotas and least-privilege project access.
-- The responsive check was performed in Chromium with a mobile-width viewport, not on a physical phone or in every browser.
+```sh
+npm ci
+npm run lint
+npm run build
+npm test
+npx playwright install chromium
+npm run test:e2e
+```
+
+Stop existing emulators before starting the scripted tests. `npm test` runs utilities followed by rule tests; the Firebase CLI starts/stops the required emulators. Browser tests start Vite automatically. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` if using an existing Chrome/Chromium binary. Set `ACCESSFLOW_SCREENSHOTS_DIR=docs/screenshots` to capture the gallery.
+
+## Environment and remaining limits
+
+The initial full dependency install failed because the host disk was nearly full. Validation was completed with the exact locked packages, a smaller temporary tool installation, and official emulators started directly on loopback. Dependency source maps/type declarations and temporary caches were removed locally to make room; no application dependency versions or source behavior were changed for the tests. The Firestore emulator download was verified against the SHA-256 published in the locked Firebase CLI package. The real Firebase SDKs, Authentication emulator and Firestore rules handled the browser workflow; backend operations were not mocked. Temporary validation dependencies and emulator downloads were cleaned up after validation to recover disk space; run `npm ci` on a machine with sufficient free space before starting the app.
+
+No hosted CI run or paid service was started. A saved Firebase CLI account was found, but the project-list API rejected its authorization with HTTP 401. No live Firebase configuration, live Auth domain, production workflow or public URL was tested; follow `DEPLOYMENT.md` to finish authorization and deployment. The existing SPA rewrite and Hosting headers remain configured in `firebase.json`, but the Hosting emulator was not rerun during this review.
+
+Chromium viewports are not a substitute for testing every browser or a physical phone. Security rules verify permissions and valid state changes, not rate limits, retention or organisational policy. The administrator's full-collection subscription needs pagination/aggregation and quota review before larger deployments. No current dependency-audit result is claimed from this review.
