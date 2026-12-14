@@ -7,6 +7,7 @@ import { AuthContext } from '../context/AuthContext';
 import { VisitsProvider } from '../context/VisitsContext';
 import { authenticationMessage } from '../lib/errors';
 import { formatDashboardDate } from '../lib/time';
+import { limits } from '../services/visits';
 import { Brand, Feedback, Loading, PublicHeader } from './Common';
 
 export function useClock() {
@@ -33,18 +34,41 @@ export function Guard({ role }) {
 }
 
 function ProfileRecovery() {
-  const { user, error, logout, retryProfile } = useContext(AuthContext);
+  const { user, error, logout, retryProfile, missingProfile, completeProfile } = useContext(AuthContext);
   const [signOutError, setSignOutError] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  async function finishRegistration(event) {
+    event.preventDefault();
+    if (saving) return;
+    if (!displayName.trim()) {
+      setSaveError('Enter your full name.');
+      return;
+    }
+    setSaving(true);
+    setSaveError('');
+    try { await completeProfile(displayName); }
+    catch { setSaveError('Could not save your profile. Check your connection and try again.'); }
+    finally { setSaving(false); }
+  }
   return <><PublicHeader /><main className="center-main" id="main"><section className="state-panel">
     <div className="tile-icon"><ShieldAlert size={25} aria-hidden="true" /></div>
     <p className="eyebrow">ACCESSFLOW ACCOUNT</p>
     <h1>{error ? 'Could not load access' : 'Your profile isn’t ready'}</h1>
-    <Feedback>{error || 'Your account is signed in, but it has no valid AccessFlow role. Ask the site owner to finish creating your profile.'}</Feedback>
+    <Feedback>{error || (missingProfile
+      ? 'Your sign-in account is ready. Enter your name to finish creating your visitor profile.'
+      : 'Your account is signed in, but it has no valid AccessFlow role. Ask the site owner to finish creating your profile.')}</Feedback>
     {user && <p>Signed in as <strong>{user.email}</strong></p>}
+    {missingProfile && <form onSubmit={finishRegistration} className="auth-form">
+      <label>Full name<input value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={limits.displayName} autoComplete="name" required disabled={saving} /></label>
+      {saveError && <Feedback>{saveError}</Feedback>}
+      <button type="submit" className="button primary" disabled={saving}>{saving ? 'Saving…' : 'Finish registration'}</button>
+    </form>}
     {signOutError && <Feedback>{signOutError}</Feedback>}
     <div className="state-actions">
-      <button type="button" className="button primary" onClick={user ? retryProfile : () => window.location.reload()}>Try again</button>
-      {user && <button type="button" className="button secondary" onClick={() => logout().catch(failure => setSignOutError(authenticationMessage(failure)))}>Sign out</button>}
+      <button type="button" className="button primary" disabled={saving} onClick={user ? retryProfile : () => window.location.reload()}>Try again</button>
+      {user && <button type="button" className="button secondary" disabled={saving} onClick={() => logout().catch(failure => setSignOutError(authenticationMessage(failure)))}>Sign out</button>}
     </div>
   </section></main></>;
 }

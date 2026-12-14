@@ -2,8 +2,9 @@ import { createContext, useEffect, useState } from 'react';
 import {
   createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut,
 } from 'firebase/auth';
-import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
+import { ensureVisitorProfile } from '../services/profiles';
 
 export const AuthContext = createContext(null);
 
@@ -43,12 +44,7 @@ export function AuthProvider({ children }) {
     let account;
     try {
       ({ user: account } = await createUserWithEmailAndPassword(auth, email.trim(), password));
-      await setDoc(doc(db, 'users', account.uid), {
-        displayName: displayName.trim(),
-        email: account.email,
-        role: 'visitor',
-        createdAt: serverTimestamp(),
-      });
+      await ensureVisitorProfile(account, displayName);
     } finally {
       setProvisioning(false);
     }
@@ -63,6 +59,8 @@ export function AuthProvider({ children }) {
     profile,
     loading: !session.ready || provisioning || Boolean(uid && !matching),
     error: session.error || matching?.error,
+    missingProfile: Boolean(uid && matching && !matching.error && !profile),
+    completeProfile: displayName => ensureVisitorProfile(session.user, displayName),
     register,
     retryProfile: () => setRevision(number => number + 1),
     login: (email, password) => signInWithEmailAndPassword(auth, email.trim(), password),

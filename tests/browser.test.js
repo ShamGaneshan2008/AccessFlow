@@ -120,6 +120,35 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
   })
 
+  await stage('an account without a profile can finish registration after reload', async () => {
+    const recoveryContext = await browser.newContext()
+    try {
+      const email = `unfinished-${id}@accessflow.example`
+      const response = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: pw, returnSecureToken: true }),
+      })
+      assert.equal(response.ok, true, 'Create only the Auth account, as left by a failed profile write')
+      const page = await recoveryContext.newPage()
+      page.on('pageerror', error => pageErrors.push(error.message))
+      await page.goto(base + '/login')
+      await labels(page, 'Email address').fill(email)
+      await page.locator('input[name=password]').fill(pw)
+      await button(page, 'Sign in').click()
+      await button(page, 'Finish registration').waitFor()
+      await page.reload()
+      await labels(page, 'Full name').fill('Recovered Visitor')
+      await button(page, 'Finish registration').click()
+      await page.getByRole('heading', { name: 'Welcome, Recovered', exact: true }).waitFor()
+      await page.reload()
+      await page.getByRole('heading', { name: 'Welcome, Recovered', exact: true }).waitFor()
+      await page.goto(base + '/admin')
+      await page.waitForURL('**/visitor')
+    } finally {
+      await recoveryContext.close()
+    }
+  })
+
   await stage('admin signs in and sees a visitor request live', async () => {
     await admin.goto(base + '/login')
     await labels(admin, 'Email address').fill(adminCredentials.email)
