@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, CalendarDays, CalendarPlus, CheckCircle2, ClipboardList, Clock3, DoorOpen, Download, Plus, Search,
 } from 'lucide-react';
@@ -8,7 +8,7 @@ import { VisitTable } from '../components/VisitTable';
 import { AuthContext } from '../context/AuthContext';
 import { VisitsContext } from '../context/VisitsContext';
 import { visitErrorMessage } from '../lib/errors';
-import { asDate, dayKey, formatStamp, parseVisitTime } from '../lib/time';
+import { asDate, dayKey, formatStamp, nextVisitTime, parseVisitTime } from '../lib/time';
 import { isUpcomingVisit, recentActivity } from '../lib/visitViews';
 import { downloadVisitsCsv } from '../lib/csv';
 import { createVisit, filterVisits, limits, statusLabels, visitMetrics } from '../services/visits';
@@ -94,13 +94,36 @@ export function VisitHistory() {
 export function NewVisit() {
   const { user, profile } = useContext(AuthContext);
   const navigate = useNavigate();
-  const [fields, setFields] = useState({
-    visitorName: profile.displayName ?? '', contactNumber: '', organisation: '', host: '', purpose: '', scheduledAt: '',
-  });
+  const [minimumTime, setMinimumTime] = useState(() => nextVisitTime());
+  const timeEdited = useRef(false);
+  const [fields, setFields] = useState(() => ({
+    visitorName: profile.displayName ?? '', contactNumber: '', organisation: '', host: '', purpose: '', scheduledAt: minimumTime,
+  }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useEffect(() => {
+    let timer;
+    function refresh() {
+      clearTimeout(timer);
+      const now = new Date();
+      const minimum = nextVisitTime(now);
+      setMinimumTime(minimum);
+      // Follow the clock until the visitor deliberately chooses a time.
+      if (!timeEdited.current) setFields(previous => ({ ...previous, scheduledAt: minimum }));
+      timer = setTimeout(refresh, 60_000 - now.getTime() % 60_000);
+    }
+    refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
   function update(event) {
     const { name, value } = event.target;
+    if (name === 'scheduledAt') timeEdited.current = true;
     setFields(previous => ({ ...previous, [name]: value }));
   }
   async function submit(event) {
@@ -143,8 +166,8 @@ export function NewVisit() {
             <label>Organisation <span className="optional">(optional)</span><input name="organisation" autoComplete="organization" value={fields.organisation} maxLength={limits.organisation} onChange={update} /></label>
             <label>Host or department<input name="host" value={fields.host} maxLength={limits.host} onChange={update} required /></label>
           </div>
-          <label>Requested date and time<input name="scheduledAt" type="datetime-local" value={fields.scheduledAt} onChange={update} required aria-describedby="timezone-help" /></label>
-          <p className="field-hint" id="timezone-help">Times are entered and displayed in IST (Asia/Kolkata).</p>
+          <label>Requested date and time<input name="scheduledAt" type="datetime-local" min={minimumTime} step={60} value={fields.scheduledAt} onFocus={() => setMinimumTime(nextVisitTime())} onChange={update} required aria-describedby="timezone-help" /></label>
+          <p className="field-hint" id="timezone-help">Choose a future time in IST (Asia/Kolkata). Past dates and times are unavailable.</p>
           <label>Purpose<textarea name="purpose" value={fields.purpose} maxLength={limits.purpose} onChange={update} required rows={4} /></label>
           <div className="form-actions"><Link className="button secondary" to="/visitor">Back</Link>
             <button type="submit" className="button primary" disabled={busy}>
