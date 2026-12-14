@@ -110,6 +110,25 @@ test('profiles cannot be promoted, replaced or deleted through the client', asyn
   await assertFails(updateDoc(profileRef(actor(admin), bob), { role: 'admin' }));
 });
 
+test('users can edit only their own valid display name while preserving account and role fields', async () => {
+  for (const uid of [alice, admin]) {
+    const ref = profileRef(actor(uid), uid);
+    await assertSucceeds(updateDoc(ref, { displayName: 'Updated Name' }));
+    assert.equal((await getDoc(ref)).get('displayName'), 'Updated Name');
+    for (const invalid of [
+      { displayName: ' \t' }, { displayName: 'A'.repeat(101) }, { displayName: 5 },
+      { displayName: deleteField() }, { email: 'changed@example.test' },
+      { createdAt: serverTimestamp() }, { role: uid === admin ? 'visitor' : 'admin' },
+      { extra: true },
+    ]) {
+      await assertFails(updateDoc(ref, invalid));
+    }
+  }
+  await assertFails(updateDoc(profileRef(actor(alice), bob), { displayName: 'Foreign Edit' }));
+  await assertFails(updateDoc(profileRef(actor(admin), alice), { displayName: 'Foreign Edit' }));
+  await assertFails(updateDoc(profileRef(anonymous(), alice), { displayName: 'Anonymous Edit' }));
+});
+
 test('a trusted administrator can read all visits, but cannot create one as admin', async () => {
   const db = actor(admin);
   const result = await assertSucceeds(getDocs(collection(db, 'visits')));
