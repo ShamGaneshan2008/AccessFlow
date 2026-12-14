@@ -30,6 +30,9 @@ service cloud.firestore {
       // No dashboard reads other users' profiles; names are on the visit.
       allow get: if isSelf(uid);
       allow create: if isSelf(uid) && validVisitorProfile(request.resource.data);
+      allow update: if isSelf(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName'])
+        && requiredText(request.resource.data.displayName, 100);
 
       function validVisitorProfile(profile) {
         let fields = ['displayName', 'email', 'role', 'createdAt'];
