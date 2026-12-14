@@ -18,7 +18,7 @@ AccessFlow replaces a paper visitor register with a shared workspace for visitor
 - Profile/settings for both roles; users can update their name without changing their access role.
 - Responsive tables, accessible labels, keyboard focus, reduced-motion support and loading/error/empty states.
 
-**Deployment status:** the production build is verified locally. No live Firebase URL has been deployed or verified in this review. The actual project ID and renewed Firebase authorization are still required; see [DEPLOYMENT.md](DEPLOYMENT.md).
+The [final project overview](docs/FINAL_OVERVIEW.md) summarizes the delivered experience, pages, security model and verified results. Firebase configuration and live deployment are reserved for the project owner as the final manual step; the application has been verified locally using official emulators.
 
 ## Preview
 
@@ -69,22 +69,6 @@ Prerequisites: Node.js 22.12+ (22.x) or 24.x, npm and Java 21+ for the Firestore
 
 The demo uses isolated project ID `demo-accessflow`, Auth at `127.0.0.1:9099`, Firestore at `127.0.0.1:8080` and emulator UI at `127.0.0.1:4000`. Records are ephemeral unless explicitly exported. Emulators stay on loopback; production builds never connect to them.
 
-## Configure and deploy Firebase
-
-1. Select the dedicated Firebase **Spark** project. Do not enable billing.
-2. Enable Email/Password in Authentication and create the default Firestore database in production mode. Choose the data region deliberately.
-3. Copy `.env.example` to `.env.local` and fill in the Firebase Web app configuration. Keep `VITE_USE_FIREBASE_EMULATORS` unset for live use. Never put service-account keys in the frontend.
-4. Provision the first administrator using the Firebase console: create an Auth account, then create `users/{uid}` with `displayName`, `email`, `role: "admin"` and a `createdAt` timestamp. The public registration page creates visitors only.
-5. Authenticate and deploy to the same project ID as `VITE_FIREBASE_PROJECT_ID`:
-
-```sh
-npx firebase login --reauth
-npm run build
-npx firebase deploy --project YOUR_ACTUAL_PROJECT_ID --only firestore:rules,firestore:indexes,hosting
-```
-
-Do not run `firebase init`; the repository already includes rules, indexes, SPA rewrites and Hosting headers. Before deploying, verify the intended Hosting site if the project contains other applications. After deployment, verify the CLI-reported URL, refresh a protected deep link, and complete a fictional visitor request through checkout. Detailed remaining authorization steps are in [DEPLOYMENT.md](DEPLOYMENT.md).
-
 ## Verify
 
 Stop existing emulators before using the scripts, because they share ports.
@@ -116,6 +100,22 @@ See [TESTING.md](TESTING.md) for verified results and limitations.
 
 The administrator listener reads all authorized visits to calculate statistics and activity. This suits a small demonstration; pagination, aggregated counts, retention policies, quota monitoring and abuse controls are needed before collecting real visitor data at scale. CSV exports contain the authorized records and should be handled accordingly.
 
-Email/password changes, digital passes/QR codes, notifications, multi-site tenancy and analytics charts are future enhancements. Check-in/out and historical records are deliberately combined in visitor management. Tests use Chromium desktop/mobile viewports rather than every browser or physical device. Live deployment remains unverified until the authorization steps are completed.
+Email/password changes, digital passes/QR codes, notifications, multi-site tenancy and analytics charts are future enhancements. Check-in/out and historical records are deliberately combined in visitor management. Tests use Chromium desktop/mobile viewports rather than every browser or physical device. The project owner will complete Firebase configuration and live deployment as the final manual step.
 
 The original implementation brief is retained in [SPECIFICATION.md](SPECIFICATION.md).
+
+## Final manual step: Firebase configuration and deployment
+
+1. Select the dedicated Firebase **Spark** project. Do not enable billing.
+2. Enable Email/Password in Authentication and create the default Firestore database in production mode. Choose the data region deliberately.
+3. Copy `.env.example` to `.env.local` and fill in the Firebase Web app configuration. Keep `VITE_USE_FIREBASE_EMULATORS` unset for live use. Never put service-account keys in the frontend.
+4. Provision the first administrator using the Firebase console: create an Auth account, then create `users/{uid}` with `displayName`, `email`, `role: "admin"` and a `createdAt` timestamp. The public registration page creates visitors only.
+5. Authenticate and deploy to the same project ID as `VITE_FIREBASE_PROJECT_ID`:
+
+```sh
+npx firebase login --reauth
+npm run build
+npx firebase deploy --project YOUR_ACTUAL_PROJECT_ID --only firestore:rules,firestore:indexes,hosting
+```
+
+Do not run `firebase init`; the repository already includes rules, indexes, SPA rewrites and Hosting headers. Before deploying, verify the intended Hosting site if the project contains other applications. After deployment, verify the CLI-reported URL, refresh a protected deep link, and complete a fictional visitor request through checkout. Detailed remaining authorization steps are in [DEPLOYMENT.md](DEPLOYMENT.md).
