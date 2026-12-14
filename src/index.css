@@ -198,6 +198,18 @@ input::placeholder, textarea::placeholder { color: #62728a; }
 .input-with-icon svg { color: #597496; position: absolute; top: 12px; left: 10px; pointer-events: none; }
 .input-with-icon input { padding-left: 36px; }
 .record-count { color: #60718a; font-size: .8rem; padding: 5px clamp(13px, 2vw, 21px) 10px; }
+.view-options { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px clamp(13px, 2vw, 21px); border-bottom: 1px solid var(--soft-border); }
+.activity-list { list-style: none; padding: 0; margin: 0; }
+.activity-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; padding: 15px clamp(13px, 2vw, 21px); border-bottom: 1px solid var(--soft-border); font-size: .86rem; }
+.activity-list li:last-child { border-bottom: 0; }
+.activity-list p, .activity-list time, .activity-message { color: var(--muted); line-height: 1.5; }
+.activity-list p { margin-top: 4px; overflow-wrap: anywhere; }
+.activity-list time { font-size: .78rem; }
+.activity-message { padding: 20px; font-size: .9rem; }
+.settings-details { display: grid; gap: 7px; margin-bottom: 0; font-size: .86rem; line-height: 1.5; }
+.settings-details dt { margin-top: 10px; font-weight: 650; }
+.settings-details dd { margin: 0; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .button, .side-nav a { transition: background-color .15s ease, border-color .15s ease; } }
 
 .request-layout { display: grid; grid-template-columns: minmax(0, 2.25fr) minmax(225px, 1fr); gap: 14px; align-items: start; }
 .request-form { display: grid; gap: 15px; padding: clamp(13px, 2vw, 21px); }
