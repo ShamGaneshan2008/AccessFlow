@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-demo/
+.env
+.env.*
+!.env.example
+!.env.demo
+.firebaserc
+.firebase/
+*-debug.log
+playwright-report/
+test-results/
+serviceAccount*.json
+*firebase-adminsdk*.json
+.DS_Store
