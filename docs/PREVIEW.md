@@ -1,6 +1,6 @@
 # AccessFlow visual and functional preview
 
-See the [final project overview](FINAL_OVERVIEW.md) for delivered features, architecture, security and verified results. Firebase setup and live deployment are the project owner's final manual step.
+See the [final project overview](FINAL_OVERVIEW.md) for delivered features, architecture, security and verified results. The [production application](https://acessflow-7474b.web.app) is deployed and its core workflows are verified; the [deployment receipt](../DEPLOYMENT.md) records the live checks.
 
 These screenshots were captured from the actual React application using official local Firebase Auth and Firestore emulators. Names, email accounts and visit purposes are fictional test data. The visible emulator banner identifies the environment. Counts, status changes and activity come from the actual records created during the workflow, not hardcoded dashboard values.
 
