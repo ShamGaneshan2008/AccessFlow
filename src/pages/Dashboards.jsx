@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react';
 import {
-  ArrowRight, CalendarDays, CalendarPlus, CheckCircle2, ClipboardList, Clock3, DoorOpen, Plus, Search,
+  ArrowRight, CalendarDays, CalendarPlus, CheckCircle2, ClipboardList, Clock3, DoorOpen, Download, Plus, Search,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { Feedback, PageHeader } from '../components/Common';
@@ -8,7 +8,9 @@ import { VisitTable } from '../components/VisitTable';
 import { AuthContext } from '../context/AuthContext';
 import { VisitsContext } from '../context/VisitsContext';
 import { visitErrorMessage } from '../lib/errors';
-import { dayKey, parseVisitTime } from '../lib/time';
+import { asDate, dayKey, formatStamp, parseVisitTime } from '../lib/time';
+import { isUpcomingVisit, recentActivity } from '../lib/visitViews';
+import { downloadVisitsCsv } from '../lib/csv';
 import { createVisit, filterVisits, limits, statusLabels, visitMetrics } from '../services/visits';
 
 function Metric({ icon: Icon, label, count, tone, detail }) {
@@ -59,6 +61,9 @@ export function VisitorDashboard() {
 
 export function VisitHistory() {
   const { visits } = useContext(VisitsContext);
+  const { now } = useOutletContext();
+  const [view, setView] = useState('all');
+  const visible = visits.filter(visit => view === 'all' || (view === 'upcoming' ? isUpcomingVisit(visit, now) : !isUpcomingVisit(visit, now)));
   const { pathname, search, hash, state } = useLocation();
   const navigate = useNavigate();
   const [showConfirmation, setShowConfirmation] = useState(() => state?.submitted === true);
@@ -77,7 +82,10 @@ export function VisitHistory() {
       action={<NewVisitLink />} />
     {showConfirmation && <Feedback kind="success">Visit request submitted. Its progress will appear here.</Feedback>}
     <RecordPanel title="Visit history" description="Only you and authorized administrators can see these requests.">
-      <VisitTable visits={visits} emptyTitle="No visit requests yet" emptyText="New requests and completed visits will appear here."
+      <div className="view-options" role="group" aria-label="Visit period">
+        {[['all', 'All visits'], ['upcoming', 'Upcoming & active'], ['previous', 'Previous visits']].map(([value, label]) => <button type="button" key={value} className={`button small ${view === value ? 'primary' : 'secondary'}`} aria-pressed={view === value} onClick={() => setView(value)}>{label}</button>)}
+      </div>
+      <VisitTable visits={visible} emptyTitle={view === 'all' ? 'No visit requests yet' : 'No visits in this view'} emptyText="New requests and completed visits will appear here."
         emptyAction={<NewVisitLink label="Request a visit" />} />
     </RecordPanel>
   </>;
@@ -162,6 +170,7 @@ export function AdminDashboard() {
   const { visits, error, loading } = useContext(VisitsContext);
   const { now } = useOutletContext();
   const counts = loading || error ? null : visitMetrics(visits, dayKey(now));
+  const activity = recentActivity(visits);
   return <>
     <PageHeader eyebrow="SECURITY OVERVIEW" title="Visitor operations" description="Review requests, monitor occupancy, and track arrivals and departures." action={
       <Link className="button primary" to="/admin/visits"><ClipboardList size={18} aria-hidden="true" />Manage visits</Link>
@@ -175,6 +184,11 @@ export function AdminDashboard() {
     <RecordPanel title="Recent requests" description="Your latest visit requests, newest first."
       next={<Link className="text-button panel-link" to="/admin/visits">View all visits <ArrowRight size={16} aria-hidden="true" /></Link>}>
       <VisitTable visits={visits.slice(0, 8)} admin emptyTitle="No visit requests yet" emptyText="Visitor requests will appear here as soon as they’re submitted." />
+    </RecordPanel>
+    <RecordPanel title="Recent activity" description="The latest requests, decisions, arrivals and departures.">
+      {loading ? <p className="activity-message" role="status">Loading activity…</p> : error ? <p className="activity-message">Activity is unavailable until records reconnect.</p> : activity.length ? <ol className="activity-list">
+        {activity.map(event => <li key={event.id}><div><strong>{event.kind}</strong><p>{event.visitorName} · {event.host}</p></div><time dateTime={asDate(event.time).toISOString()}>{formatStamp(event.time)}</time></li>)}
+      </ol> : <p className="activity-message">No activity yet. Submit a visit request to get started.</p>}
     </RecordPanel>
   </>;
 }
@@ -192,7 +206,9 @@ export function ManageVisits() {
     setSearch('');
   }
   return <>
-    <PageHeader eyebrow="SECURITY WORKSPACE" title="Visitor management" description="Search, review and update visitor records in real time." />
+    <PageHeader eyebrow="SECURITY WORKSPACE" title="Visitor management" description="Review requests, check visitors in and out, and search the complete record." action={
+      <button type="button" className="button secondary" disabled={loading || Boolean(error) || filtered.length === 0} onClick={() => downloadVisitsCsv(filtered, `accessflow-visits-${dayKey(new Date())}.csv`)}><Download size={17} aria-hidden />Export CSV</button>
+    } />
     <RecordPanel title="All visits" description="Manage requests from approval through check-out.">
       <div className="filter-bar">
         <label className="search-field">Search visits
