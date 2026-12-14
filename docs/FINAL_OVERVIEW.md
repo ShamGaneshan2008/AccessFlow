@@ -4,7 +4,9 @@
 
 AccessFlow replaces paper visitor registration with one workspace for visit requests, security review, arrival/departure tracking and searchable history. It serves office, campus, industrial and residential reception teams.
 
-The application implementation, local verification and visual preview are complete for the scope below. Live Firebase configuration and deployment are the project owner's final manual step. No public production URL is claimed.
+**Live application:** [https://acessflow-7474b.web.app](https://acessflow-7474b.web.app)
+
+The application implementation, local verification and visual preview are complete for the scope below. Production Firebase configuration and deployment were completed on 14 December 2026, and all core workflows were verified on the actual public website. Billing is disabled and the default Standard Firestore database uses the free tier in Mumbai.
 
 ## Visitor experience
 
@@ -74,7 +76,9 @@ The interface includes responsive navigation/tables, labelled forms, keyboard fo
 | Production build | Passed |
 | Utility tests | 4 passed |
 | Firestore security tests | 18 passed against the official local emulator |
-| Browser workflow | All 8 stages passed; 9 Node test entries including the parent |
+| Browser workflow | All 8 stages passed locally and on the live website; 9 Node test entries per run including the parent |
+| Live rule checks | All 9 authorization and lifecycle checks passed |
+| Owner administrator | Provisioned and actual website login/logout verified |
 | Browser errors | No uncaught page errors during the suite |
 | Visual preview | 11 actual screenshots covering desktop and mobile views |
 
@@ -84,8 +88,8 @@ Browser tests exercised registration/recovery, profile persistence, request crea
 
 The administrator currently subscribes to all authorized visits. Larger installations need pagination, aggregated counts, retention policies and quota/abuse monitoring. Tests cover Chromium desktop/mobile viewports, not every browser or physical device. Digital passes, QR codes, notifications, analytics charts, password/email changes and multi-site tenancy remain future enhancements.
 
-## Final manual step — Firebase
+## Production deployment and maintenance
 
-The project owner will configure the dedicated Spark project, enable Authentication and Firestore, supply the Web app configuration, provision a trusted administrator, deploy rules/indexes/Hosting and verify the public visitor workflow. This step is intentionally deferred and does not require further Firebase account work during the current handoff.
+Project `acessflow-7474b` now has its Web app configuration, email/password Authentication, Mumbai Firestore database, security rules, required index configuration and public Firebase Hosting release. The permanent owner administrator was provisioned and verified. Disposable verification accounts and visit records were removed after testing.
 
-Follow the [manual deployment guide](../DEPLOYMENT.md) when ready. Do not enable paid billing. After manual deployment and live verification, add the confirmed public URL to the README.
+See the [production deployment receipt and maintenance guide](../DEPLOYMENT.md) for release identifiers and future deployment commands. Keep the project on Spark with billing disabled. Administrator credentials and Google authorization tokens are never included in Git.
