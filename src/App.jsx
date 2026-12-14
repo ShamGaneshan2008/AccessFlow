@@ -4,6 +4,7 @@ import { Guard, Workspace } from './components/Workspace';
 import { AdminDashboard, ManageVisits, NewVisit, VisitHistory, VisitorDashboard } from './pages/Dashboards';
 import { AuthPage, Landing, MissingPage, SetupRequired } from './pages/Public';
 import { firebaseSetupError, usingEmulators } from './lib/firebase';
+import { Settings } from './pages/Settings';
 
 export default function App() {
   return <BrowserRouter>
@@ -19,12 +20,14 @@ export default function App() {
             <Route index element={<VisitorDashboard />} />
             <Route path="new" element={<NewVisit />} />
             <Route path="history" element={<VisitHistory />} />
+            <Route path="settings" element={<Settings />} />
           </Route>
         </Route>
         <Route path="admin" element={<Guard role="admin" />}>
           <Route element={<Workspace />}>
             <Route index element={<AdminDashboard />} />
             <Route path="visits" element={<ManageVisits />} />
+            <Route path="settings" element={<Settings />} />
           </Route>
         </Route>
         <Route path="*" element={<MissingPage />} />
