@@ -1,16 +1,41 @@
-# Final manual step — Firebase configuration and deployment
+# Production deployment and verification
 
 ## Current status
 
-The production build, utility tests, Firestore security rules and complete local browser workflow have been verified. The included screenshots use the official Firebase emulators; they are not screenshots of a live deployment.
+**Working public URL:** [https://acessflow-7474b.web.app](https://acessflow-7474b.web.app)
 
-Firebase configuration and production deployment are intentionally deferred to the project owner. The application overview, implementation, local tests and screenshot preview are delivered independently of this final manual step. No further Firebase account access or deployment is requested for the current handoff.
+The production application was deployed and verified on 14 December 2026. The existing application was connected to the dedicated Firebase project without adding application features. The original screenshot gallery remains labelled as emulator captures; the production checks below were performed against the real public website.
 
-No paid billing or hosted CI runs were enabled, and no live database or Hosting site was changed.
+| Item | Verified production value |
+| --- | --- |
+| Project | `acessflow-7474b` |
+| Billing | Disabled; no billing account linked |
+| Web app | `1:495192088742:web:f6e4e33931fbd6c0cd9467` |
+| Authentication | Email/password enabled; both default Hosting domains authorized |
+| Database | `(default)`, Native mode, Standard edition, free tier |
+| Database region | `asia-south1` — Mumbai, selected by the owner |
+| Paid recovery | Point-in-time recovery disabled |
+| Rules | Compiled, released and read back to match `firestore.rules` |
+| Indexes | Repository configuration deployed; no composite indexes required |
+| Hosting version | `sites/acessflow-7474b/versions/edb2134a82bb09b0` |
+| Release | `sites/acessflow-7474b/releases/1797257793887000` |
+| Released | `2026-12-14T14:16:33.887Z` |
 
-## Manual authorization and configuration
+No paid billing, paid recovery features or hosted CI runs were enabled.
 
-1. In the Firebase console, open the dedicated AccessFlow project and copy **Project settings → General → Project ID**. Verify that its plan is **Spark**; do not upgrade or link a billing account.
+## Live verification results
+
+- All 8 browser workflow stages passed (9 Node test entries including the parent) against the live HTTPS URL, with no uncaught page errors.
+- Verified registration and missing-profile recovery, sign-in/out, profile persistence, request creation, approval/rejection, cancellation, check-in/out, timestamps, live statistics, search/date/status filters, CSV downloads, visitor isolation, refresh persistence and mobile layouts.
+- All 9 direct production-rule checks passed: valid request creation/cancellation, denied anonymous/cross-user reads, denied full-collection reads and foreign profiles, denied role promotion/self-approval, and denied administrator lifecycle skips.
+- The permanent owner administrator's actual website login, dashboard access, logout and protected-route enforcement passed. Initial credentials were delivered in a private ignored local file, never in the repository.
+- HTTPS and SPA deep links returned HTTP 200 with `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`.
+- Removed all 4 temporary verification accounts and their 4 visit records. The permanent owner account was preserved.
+- Rechecked that billing remained disabled after deployment and testing.
+
+## Configuration reference for future maintenance
+
+1. Select the existing project `acessflow-7474b`. Keep its plan on **Spark**; do not upgrade or link a billing account.
 2. At the repository root, renew the CLI login and confirm the project is listed:
 
    ```sh
@@ -18,9 +43,9 @@ No paid billing or hosted CI runs were enabled, and no live database or Hosting 
    npx firebase projects:list
    ```
 
-3. Enable **Authentication → Sign-in method → Email/Password**. Create the default **Cloud Firestore** database in production mode if it does not exist; choose the data region appropriate to the organisation. Do not enable paid services.
-4. Add/select a Firebase Web app. Copy `.env.example` to `.env.local`, then fill in its Web SDK values. `VITE_FIREBASE_PROJECT_ID` must equal the intended deployment project. Do not set `VITE_USE_FIREBASE_EMULATORS` in the live environment.
-5. Provision a trusted administrator in the console. Create the Auth account first, then `users/{that-auth-uid}` with these fields:
+3. Email/Password is already enabled and the default Firestore database already exists in Mumbai. Preserve this configuration and do not enable paid services.
+4. The committed `.env.production` holds the public Web SDK configuration for the registered AccessFlow app. Keep local environment overrides aligned with this project. Do not set `VITE_USE_FIREBASE_EMULATORS` for production.
+5. The owner administrator is already provisioned. For additional trusted administrators, create the Auth account first, then `users/{that-auth-uid}` with these fields:
 
    | Field | Type | Value |
    | --- | --- | --- |
@@ -33,19 +58,19 @@ No paid billing or hosted CI runs were enabled, and no live database or Hosting 
 
 ## Deploy
 
-Use the actual verified project ID in place of the placeholder:
+For future releases, rebuild from the existing source and target this project explicitly:
 
 ```sh
 npm run lint
 npm run build
 npm test
 npm run test:e2e
-npx firebase deploy --project YOUR_ACTUAL_PROJECT_ID --only firestore:rules,firestore:indexes,hosting
+npx firebase deploy --project acessflow-7474b --only auth,firestore:rules,firestore:indexes,hosting
 ```
 
 If the project has multiple Hosting sites or already serves another application, verify the intended site before deploying. Do not run `firebase init`; the configuration is already included.
 
-## Verify the live result
+## Repeat live verification after future releases
 
 - Open the URL reported by the successful deployment command; do not infer success from the local build.
 - Register a fictional visitor and sign in as the trusted administrator in a separate browser profile.
@@ -53,4 +78,4 @@ If the project has multiple Hosting sites or already serves another application,
 - Confirm rejection with a reason, pending cancellation, search/date/status filtering, CSV export and profile-name changes.
 - Refresh `/visitor/history` and `/admin/visits`, sign out and confirm protected pages require sign-in. Confirm another visitor cannot see the original visitor's records.
 - Inspect browser console/network failures and the mobile layout. Review Firebase Authentication's authorized domains for the chosen Hosting/custom domain if sign-in fails.
-- Record the verified public URL and date in the README only after these checks succeed.
+- Keep the README's public URL and verification record current after successful releases.
