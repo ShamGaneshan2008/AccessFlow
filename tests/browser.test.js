@@ -26,7 +26,7 @@ function futureIst() {
   return nextDay.toISOString().slice(0, 10) + 'T14:00'
 }
 
-test('real Firebase browser flow: requests, live lifecycle, roles and responsive UI', { timeout: 150_000 }, async (t) => {
+test('real Firebase browser flow: requests, live lifecycle, roles and responsive UI', { timeout: 180_000 }, async (t) => {
   const vite = 'node_modules/vite/bin/vite.js'
   const build = spawnSync(process.execPath, [vite, 'build', '--mode', 'demo', '--outDir', 'dist-demo'], { stdio: 'inherit' })
   assert.ifError(build.error)
@@ -509,6 +509,58 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await labels(visitor, '^Confirm new password$').fill(pw)
     await button(visitor, 'Save new password').click()
     await visitor.getByText('Your AccessFlow password was updated.').waitFor()
+  })
+
+  await stage('owner grants and revokes manager access from the app', async () => {
+    const ownerCredentials = await provisionDemoAdmin(`owner-${id}@accessflow.example`, undefined, { owner: true })
+    const ownerContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+    try {
+      const owner = await ownerContext.newPage()
+      owner.on('pageerror', error => pageErrors.push(error.message))
+      await admin.goto(base + '/admin/staff')
+      await admin.waitForURL('**/admin')
+      assert.equal(await admin.getByRole('link', { name: 'Staff access' }).count(), 0)
+      requestMinute = 5
+      const staffVisit = `Managed after grant ${id}`
+      await createVisit(staffVisit)
+      await status(row(visitor, staffVisit), 'Pending')
+
+      await outsider.goto(base + '/visitor/settings')
+      const accountId = await outsider.getByLabel('Account ID', { exact: true }).inputValue()
+      assert.ok(accountId.length > 0)
+      await button(outsider, 'Copy account ID').click()
+      await outsider.getByText(/^Account ID (copied|selected)/).waitFor()
+      await owner.goto(base + '/login')
+      await labels(owner, 'Email address').fill(ownerCredentials.email)
+      await owner.locator('input[name=password]').fill(ownerCredentials.password)
+      await button(owner, 'Sign in').click()
+      await owner.waitForURL('**/admin')
+      await owner.getByRole('link', { name: 'Staff access' }).click()
+      await owner.getByRole('heading', { name: 'Staff access' }).waitFor()
+      assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
+
+      await owner.getByLabel('Account ID', { exact: true }).fill(accountId)
+      await button(owner, 'Find account').click()
+      await owner.getByText(`other-${id}@accessflow.example`, { exact: true }).waitFor()
+      await button(owner, 'Grant manager access').click()
+      const dialog = owner.getByRole('dialog')
+      await button(dialog, 'Cancel').click()
+      assert.ok(outsider.url().endsWith('/visitor/settings'))
+      await button(owner, 'Grant manager access').click()
+      await button(dialog, 'Grant manager access').click()
+      await outsider.waitForURL('**/admin')
+      await outsider.goto(base + '/admin/visits')
+      await confirm(outsider, row(outsider, staffVisit), 'Approve')
+      await status(row(visitor, staffVisit), 'Approved')
+      assert.equal(await outsider.getByRole('link', { name: 'Staff access' }).count(), 0)
+
+      await button(owner, 'Revoke manager access').click()
+      await button(dialog, 'Revoke manager access').click()
+      await outsider.waitForURL('**/visitor')
+      await outsider.goto(base + '/admin/visits')
+      await outsider.waitForURL('**/visitor')
+      await status(row(visitor, staffVisit), 'Approved')
+    } finally { await ownerContext.close() }
   })
 
   await stage('Google emulator sign-in creates a visitor, supports linking, and preserves existing records', async () => {
