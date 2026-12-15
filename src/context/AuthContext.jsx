@@ -1,9 +1,7 @@
 import { createContext, useEffect, useState } from 'react';
-import {
-  createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut,
-} from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { auth, db } from '../lib/firebase';
+import { db } from '../lib/firebase';
+import { createAccount, endSession, signIn, watchSession } from '../services/authentication';
 import { ensureVisitorProfile } from '../services/profiles';
 
 export const AuthContext = createContext(null);
@@ -14,7 +12,7 @@ export function AuthProvider({ children }) {
   const [revision, setRevision] = useState(0);
   const [provisioning, setProvisioning] = useState(false);
   const uid = session.user?.uid;
-  useEffect(() => onAuthStateChanged(auth,
+  useEffect(() => watchSession(
     user => { setRecord(null); setSession({ ready: true, user, error: '' }); },
     () => setSession({ ready: true, user: null, error: 'Could not load your sign-in session. Reload to try again.' }),
   ), []);
@@ -43,7 +41,7 @@ export function AuthProvider({ children }) {
     setProvisioning(true);
     let account;
     try {
-      ({ user: account } = await createUserWithEmailAndPassword(auth, email.trim(), password));
+      ({ user: account } = await createAccount(email, password));
       await ensureVisitorProfile(account, displayName);
     } finally {
       setProvisioning(false);
@@ -63,8 +61,8 @@ export function AuthProvider({ children }) {
     completeProfile: displayName => ensureVisitorProfile(session.user, displayName),
     register,
     retryProfile: () => setRevision(number => number + 1),
-    login: (email, password) => signInWithEmailAndPassword(auth, email.trim(), password),
-    logout: () => signOut(auth),
+    login: signIn,
+    logout: endSession,
   };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
