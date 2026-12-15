@@ -22,7 +22,7 @@ let firebaseSetupError = '';
 if (usingEmulators || [liveConfig.apiKey, liveConfig.authDomain, liveConfig.projectId, liveConfig.appId].every(value => value?.trim())) {
   try {
     const app = initializeApp(
-      usingEmulators ? { projectId: 'demo-accessflow', apiKey: 'demo-accessflow', appId: 'demo-accessflow' } : liveConfig,
+      usingEmulators ? { projectId: 'demo-accessflow', apiKey: 'demo-accessflow', appId: 'demo-accessflow', authDomain: '127.0.0.1:9099' } : liveConfig,
     );
     auth = getAuth(app);
     db = getFirestore(app);
