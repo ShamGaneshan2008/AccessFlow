@@ -27,6 +27,7 @@ export function useClock() {
 export function Guard({ role }) {
   const auth = useContext(AuthContext);
   if (auth.loading) return <><PublicHeader /><main id="main"><Loading>Checking your session…</Loading></main></>;
+  if (auth.user && !auth.verified) return <Navigate replace to="/verify-email" />;
   if (auth.error || (auth.user && !auth.role)) return <ProfileRecovery />;
   if (!auth.user) return <Navigate replace to="/login" />;
   if (auth.role !== role) return <Navigate replace to={auth.role === 'admin' ? '/admin' : '/visitor'} />;
