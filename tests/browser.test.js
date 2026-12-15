@@ -553,6 +553,30 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await visitorContext.unroute(preventExternal)
     }
   })
+  await stage('registration explains failed email delivery and resend recovers the same account', async () => {
+    const context = await browser.newContext()
+    const verificationRequest = url => url.pathname.endsWith('/accounts:sendOobCode')
+    try {
+      await context.route(verificationRequest, route => route.abort())
+      const page = await context.newPage()
+      const email = `delivery-retry-${id}@accessflow.example`
+      await page.goto(base + '/register')
+      await labels(page, 'Full name').fill('Delivery Demo')
+      await labels(page, 'Email address').fill(email)
+      await page.locator('input[name=password]').fill(pw)
+      await page.locator('input[name=confirmPassword]').fill(pw)
+      await button(page, 'Create account').click()
+      await page.waitForURL('**/verify-email')
+      await page.getByRole('alert').getByText(/could not send the verification email/i).waitFor()
+      await context.unroute(verificationRequest)
+      await button(page, 'Resend verification email').click()
+      await page.getByText(/Verification email sent/).waitFor()
+      await page.goto(actionLink('verifyEmail', await getCode(email, 'VERIFY_EMAIL')))
+      await button(page, 'Confirm email').click()
+      await page.getByRole('heading', { name: 'Welcome, Delivery' }).waitFor()
+    } finally { await context.close() }
+  })
+
   await stage('IST picker refreshes its default and preserves deliberately selected times', async () => {
     await outsider.goto(base + '/visitor/new')
     const picker = outsider.locator('input[name=scheduledAt]')
