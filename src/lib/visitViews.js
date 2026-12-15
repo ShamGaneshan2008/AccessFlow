@@ -37,6 +37,7 @@ export function recentActivity(visits, limit = 5) {
     ...(visit.checkedInAt ? [{ kind: 'Checked in', time: visit.checkedInAt }] : []),
     ...(visit.checkedOutAt ? [{ kind: 'Checked out', time: visit.checkedOutAt }] : []),
     ...(visit.status === 'cancelled' ? [{ kind: 'Request cancelled', time: visit.updatedAt }] : []),
+    ...(visit.status === 'expired' ? [{ kind: 'Approval expired', time: visit.updatedAt }] : []),
   ].map(event => ({ ...event, id: `${visit.id}:${event.kind}`, visitorName: visit.visitorName, host: visit.host })));
   return events.filter(event => asDate(event.time))
     .sort((a, b) => asDate(b.time).getTime() - asDate(a.time).getTime() || a.id.localeCompare(b.id))
