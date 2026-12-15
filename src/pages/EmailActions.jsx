@@ -56,7 +56,7 @@ export function VerifyEmail() {
     <div className="email-actions">
       <button className="button primary" type="button" disabled={Boolean(busy)} onClick={() => run('refresh')}>{busy === 'refresh' ? 'Checking…' : 'Check verification'}</button>
       <button className="button secondary" type="button" disabled={Boolean(busy) || seconds > 0} onClick={() => run('send')}>{seconds > 0 ? `Resend in ${seconds}s` : busy === 'send' ? 'Sending…' : 'Resend verification email'}</button>
-      <button className="text-button" type="button" disabled={Boolean(busy)} onClick={() => run('signout')}>Sign out</button>
+      <button className="button secondary" type="button" disabled={Boolean(busy)} onClick={() => run('signout')}>Sign out</button>
     </div>
   </EmailPanel>;
 }
