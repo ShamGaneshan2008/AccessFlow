@@ -7,6 +7,7 @@ import { AdminDashboard, ManageVisits, NewVisit, VisitHistory, VisitorDashboard 
 import { AuthPage, Landing, MissingPage, SetupRequired } from './pages/Public';
 import { firebaseSetupError, usingEmulators } from './lib/firebase';
 import { Settings } from './pages/Settings';
+import { EmailAction, ForgotPassword, VerifyEmail } from './pages/EmailActions';
 
 const Notifications = lazy(() => import('./pages/Notifications'));
 const Operations = lazy(() => import('./pages/Operations'));
@@ -21,6 +22,9 @@ export default function App() {
         <Route index element={<Landing />} />
         <Route path="login" element={<AuthPage key="login" />} />
         <Route path="register" element={<AuthPage key="register" registration />} />
+        <Route path="forgot-password" element={<ForgotPassword />} />
+        <Route path="verify-email" element={<VerifyEmail />} />
+        <Route path="auth/action" element={<EmailAction />} />
         <Route path="visitor" element={<Guard role="visitor" />}>
           <Route element={<Workspace />}>
             <Route index element={<VisitorDashboard />} />
