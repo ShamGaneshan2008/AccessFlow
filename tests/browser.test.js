@@ -385,6 +385,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await outsider.getByText(/no visit requests yet/i).first().waitFor()
     assert.equal(await outsider.getByText(allowed, { exact: true }).count(), 0)
     await visitor.getByRole('button', { name: /sign out|log out/i }).first().click()
+    await visitor.waitForURL('**/login')
     await visitor.goto(base + '/visitor/history')
     await visitor.waitForURL('**/login')
   })
