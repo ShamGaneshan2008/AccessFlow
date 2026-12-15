@@ -3,6 +3,54 @@ import { test } from 'node:test';
 import { visitsCsv } from '../src/lib/csv.js';
 import { canShowPass, isUpcomingVisit, recentActivity, weeklyTraffic } from '../src/lib/visitViews.js';
 import { dayKey, nextVisitTime, parseVisitTime } from '../src/lib/time.js';
+import { scheduleInsights, visitorAnalytics } from '../src/lib/operationsInsights.js';
+import { visitNotifications } from '../src/lib/visitNotifications.js';
+
+test('scheduling finds same-host overlaps and suggests a gap after contiguous bookings', () => {
+  const now = new Date('2026-12-15T00:00:00Z');
+  const visits = ['08:00', '08:15', '08:55', '09:12'].map((time, index) => ({
+    id: String(index), visitorId: String(index), host: index % 2 ? ' Admissions ' : 'admissions', status: 'approved',
+    scheduledAt: new Date(`2026-12-15T${time}:00Z`),
+  }));
+  const { conflicts } = scheduleInsights(visits, now);
+  assert.deepEqual(conflicts.map(conflict => conflict.second.id), ['1', '3']);
+  assert.ok(conflicts.every(conflict => conflict.alternative.toISOString() === '2026-12-15T09:42:00.000Z'));
+  assert.equal(visitNotifications(visits, 'admin', now).filter(item => item.id.endsWith('_conflict')).length, 2);
+});
+
+test('analytics use actual duration and review times and withhold forecasts on sparse history', () => {
+  const now = new Date('2026-12-15T18:31:00Z');
+  const arrival = new Date('2026-12-14T18:30:00Z');
+  const visit = { host: 'Operations', status: 'checked_out', scheduledAt: arrival,
+    checkedInAt: arrival, checkedOutAt: new Date(arrival.getTime() + 60 * 60_000),
+    createdAt: new Date(arrival.getTime() - 30 * 60_000), reviewedAt: new Date(arrival.getTime() - 15 * 60_000) };
+  const data = visitorAnalytics([visit], now);
+  assert.equal(data.days.at(-2).arrivals, 1);
+  assert.equal(data.hourly[0], 1);
+  assert.equal(data.weeks[0].arrivals, 1);
+  assert.deepEqual(data.months[0], { month: '2026-12', arrivals: 1 });
+  assert.equal(data.averageDuration, 60);
+  assert.equal(data.averageApproval, 15);
+  assert.equal(data.forecast, null);
+});
+
+test('the moving average reports actual holdout error without using the partial current day', () => {
+  const now = new Date('2026-12-15T12:00:00Z');
+  const history = Array.from({ length: 42 }, (_, index) => ({ host: 'School', checkedInAt: new Date(now.getTime() - (index + 1) * 86_400_000) }));
+  assert.deepEqual(visitorAnalytics([...history, { host: 'School', checkedInAt: now }], now).forecast,
+    { error: 0, baselineError: 0, nextDay: 1 });
+});
+
+test('notification identifiers stay stable when visit timestamps or state change', () => {
+  const now = new Date('2026-12-15T12:00:00Z');
+  const visit = { id: 'visit', host: 'School', status: 'approved', createdAt: now, reviewedAt: now,
+    scheduledAt: new Date(now.getTime() + 360_000) };
+  const ids = role => visitNotifications([visit, visit], role, now).map(item => item.id).sort();
+  assert.deepEqual(ids('visitor'), ['visit_decision', 'visit_submitted', 'visit_upcoming']);
+  visit.status = 'checked_in';
+  assert.deepEqual(ids('visitor'), ['visit_decision', 'visit_submitted']);
+  assert.deepEqual(ids('admin'), []);
+});
 
 test('passes require an active confirmed visit and current server records', () => {
   for (const status of ['approved', 'checked_in']) {
