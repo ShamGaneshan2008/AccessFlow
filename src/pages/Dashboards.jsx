@@ -67,8 +67,8 @@ export function VisitHistory() {
   const visible = visits.filter(visit => view === 'all' || (view === 'upcoming' ? isUpcomingVisit(visit, now) : !isUpcomingVisit(visit, now)));
   const { pathname, search, hash, state } = useLocation();
   const navigate = useNavigate();
-  const [showConfirmation, setShowConfirmation] = useState(() => state?.submitted === true);
-  const submitted = state?.submitted === true;
+  const [showConfirmation, setShowConfirmation] = useState(() => state?.submitted ?? '');
+  const submitted = Boolean(state?.submitted);
   useEffect(() => {
     // Consume this navigation flag; browser history state otherwise survives reload.
     if (submitted) navigate({ pathname, search, hash }, { replace: true, state: null });
@@ -81,7 +81,7 @@ export function VisitHistory() {
   return <>
     <PageHeader eyebrow="VISITOR WORKSPACE" title="My visits" description="Track your requests, open approved passes, and cancel pending visits."
       action={<NewVisitLink />} />
-    {showConfirmation && <Feedback kind="success">Visit request submitted. Its progress will appear here.</Feedback>}
+    {showConfirmation && <Feedback kind="success">{showConfirmation === 'existing' ? 'This request already exists in your visit history.' : 'Visit request submitted. Its progress will appear here.'}</Feedback>}
     <RecordPanel title="Visit history" description="Only you and authorized administrators can see these requests.">
       <div className="view-options" role="group" aria-label="Visit period">
         {[['all', 'All visits'], ['upcoming', 'Upcoming & active'], ['previous', 'Previous visits']].map(([value, label]) => <button type="button" key={value} className={`button small ${view === value ? 'primary' : 'secondary'}`} aria-pressed={view === value} onClick={() => setView(value)}>{label}</button>)}
@@ -97,6 +97,7 @@ export function NewVisit() {
   const navigate = useNavigate();
   const [minimumTime, setMinimumTime] = useState(() => nextVisitTime());
   const timeEdited = useRef(false);
+  const submissionInProgress = useRef(false);
   const [fields, setFields] = useState(() => ({
     visitorName: profile.displayName ?? '', contactNumber: '', organisation: '', host: '', purpose: '', scheduledAt: minimumTime,
   }));
@@ -129,7 +130,7 @@ export function NewVisit() {
   }
   async function submit(event) {
     event.preventDefault();
-    if (busy) return;
+    if (submissionInProgress.current) return;
     setError('');
     const scheduledAt = parseVisitTime(fields.scheduledAt);
     if (!fields.visitorName.trim() || !fields.host.trim() || !fields.purpose.trim()) {
@@ -145,13 +146,15 @@ export function NewVisit() {
       return;
     }
     setBusy(true);
+    submissionInProgress.current = true;
     try {
-      await createVisit(user.uid, { ...fields, scheduledAt });
-      navigate('/visitor/history', { replace: true, state: { submitted: true } });
+      const { reused } = await createVisit(user.uid, { ...fields, scheduledAt });
+      navigate('/visitor/history', { replace: true, state: { submitted: reused ? 'existing' : 'new' } });
     } catch (failure) {
       setError(visitErrorMessage(failure));
     } finally {
       setBusy(false);
+      submissionInProgress.current = false;
     }
   }
   return <>
