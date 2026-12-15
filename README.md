@@ -11,6 +11,7 @@ AccessFlow replaces a paper visitor register with a shared workspace for visitor
 ## Features
 
 - Firebase email/password registration, Google sign-in, mandatory email verification, and separate visitor and administrator workspaces.
+- The owner grants and revokes manager access in the app. Managers handle visits but cannot appoint other managers.
 - Password recovery, optional remembered sessions, and Google linking from an existing verified password account.
 - Recovery when an Auth account exists but its initial visitor-profile write failed.
 - Visit requests with host, purpose and requested arrival time; optional contact and organisation.
@@ -68,7 +69,7 @@ Prerequisites: Node.js 22.12+ (22.x) or 24.x, npm and Java 21+ for the Firestore
 
 1. Run `npm ci`.
 2. Run `npm run emulators` and leave that terminal open.
-3. Run `npm run seed:demo` in a second terminal. Save the generated local administrator password for this session only.
+3. Run `npm run seed:demo` in a second terminal. Save the generated local owner administrator password for this session only.
 4. Run `npm run dev:demo` in a third terminal and open the printed URL.
 5. Register a fictional visitor in one browser profile. Open the verification link printed by the Auth Emulator and select **Check verification** in AccessFlow. Sign in as the seeded, verified administrator in a separate browser profile. **Remember me** is needed if you want the same session in a separate tab.
 
@@ -93,15 +94,24 @@ The identity release passed lint, the production build, 13 utility tests, 25 Fir
 
 See [TESTING.md](TESTING.md) for verified results and limitations.
 
+## Set up a visit manager in the app
+
+1. The staff member registers through normal AccessFlow signup, verifies their email, and signs in. They share their **Account ID** from **Profile & settings** privately with the site owner. They never share their password.
+2. The owner signs in, opens **Staff access**, finds that exact Account ID, and verifies the displayed email matches the intended staff member before granting manager access.
+3. The staff member uses **Visitor management** to approve or reject requests, check visitors in, and check them out with the same login. The owner can revoke manager access from **Staff access**. This does not delete the account or its visit history.
+
+A trusted Firebase project operator enables owner access once during setup (below); staff members do not need Firebase Console access.
+
 ## Security and lifecycle
 
-- Firestore requires the signed Firebase `email_verified` claim. The web app refreshes the ID token after verification. Roles come exclusively from trusted `users/{uid}` documents. Clients can create only their own visitor profile and update only their display name.
+- Firestore requires the signed Firebase `email_verified` claim. The web app refreshes the ID token after verification. Roles come exclusively from trusted `users/{uid}` documents. Clients can create only their own visitor profile, and account holders can update their own display name.
 - Link Google from **Profile & settings** after signing in to the existing verified password account. Linking keeps the same Firebase UID and visit history. If the Google credential already belongs to another UID, contact the owner. Account records are never merged by matching email addresses in the application.
 - Visitors query only their own visits. Administrators can read all visit records. Anonymous reads/writes and client deletion are denied.
 - Allowed transitions: pending → approved/rejected (administrator), pending → cancelled (owner), approved → checked in (administrator), checked in → checked out (administrator). Terminal records cannot be reactivated.
 - Rules enforce field types/lengths, future scheduled dates, immutable visitor details, server timestamps and permitted lifecycle changes. Transactions prevent conflicting status changes.
 - User strings render as React text. CSV cells are quoted and formula prefixes are neutralized before download.
 - All entered/displayed visit times and daily statistics use Asia/Kolkata. Requests today use scheduled dates; completed today uses actual checkout dates.
+- Only an authenticated, email-verified administrator with a protected `staffOwners/{uid}` marker can look up an exact account ID or change another non-owner profile's role. Profiles cannot be listed, and browser clients cannot add or remove owner markers.
 - Firebase Web SDK configuration is public application configuration, not an administrator credential. `.env.local`, local credentials and debug logs are excluded from Git.
 
 ## Limits and future work
@@ -119,7 +129,7 @@ The committed `.env.production` contains only public Firebase Web SDK configurat
 1. Open [Authentication in Firebase Console](https://console.firebase.google.com/project/acessflow-7474b/authentication). Keep the project on **Spark** with billing disabled. Under **Sign-in method**, keep **Email/Password** enabled, enable **Google**, select an approved support email, and use `AccessFlow` as the public-facing project name. Keep one account per email. Existing administrator roles stay attached to their original Firebase UID. [Google provider setup](https://firebase.google.com/docs/auth/web/google-signin)
 2. Under **Settings → Authorized domains**, confirm `acessflow-7474b.web.app` and `acessflow-7474b.firebaseapp.com`. Under **Password policy**, set **Require** with a minimum length of 12 and a maximum of 128 for new passwords. Verify email enumeration protection under **User actions** where available. Review Firebase Auth quotas and abuse settings for the Spark project. [Firebase password security settings](https://firebase.google.com/docs/auth/web/password-auth)
 3. Under **Templates**, review **Email address verification** and **Password reset**. Set the sender name to `AccessFlow` where supported and set the custom action URL for both templates to `https://acessflow-7474b.web.app/auth/action`. Keep the Firebase-generated action link and any required placeholders. The app validates Firebase codes and uses its own fixed continuations. Check that the two templates show the intended sender and organization branding. [Custom email actions](https://firebase.google.com/docs/auth/custom-email-handler)
-4. Ask each existing administrator to confirm email verification before rollout. Keep all Firebase Auth users, `users/{uid}` documents and visit records. Provision additional administrators through a trusted operator using a verified Auth account and a matching profile with `displayName`, `email`, `role: "admin"` and `createdAt`. Public registration and Google sign-in default to visitor.
+4. Ask each existing administrator to confirm email verification before rollout. Keep all Firebase Auth users, `users/{uid}` documents and visit records. For the existing owner, verify the Auth UID matches the `users/{uid}` profile with `role: "admin"`. Through a trusted project operator, add a `staffOwners/{uid}` document with that exact UID (not an auto ID) and a `createdAt` timestamp. This is a one-time bootstrap; never add markers for regular managers. Public registration and Google sign-in default to visitor. The owner adds subsequent managers from **Staff access**.
 5. Complete validation and sign into the CLI with project deployment access. Keep `VITE_USE_FIREBASE_EMULATORS` unset for live builds. Use the [V2 release and rollback procedure](ACCESSFLOW_V2_REPORT.md), since production may still be on the pre-V2 schema and Firestore rules. Deploy the index first, confirm it is ready, then release the paired Rules and Hosting build.
 
 ```sh
