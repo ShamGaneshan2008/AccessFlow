@@ -3,7 +3,8 @@ import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 
 export const usingEmulators =
-  import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
+  (import.meta.env.DEV || import.meta.env.MODE === 'demo')
+  && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
 
 const liveConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
