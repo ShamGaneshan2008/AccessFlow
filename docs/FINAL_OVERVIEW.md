@@ -6,7 +6,30 @@ AccessFlow replaces paper visitor registration with one workspace for visit requ
 
 **Live application:** [https://acessflow-7474b.web.app](https://acessflow-7474b.web.app)
 
-The application implementation, local verification and visual preview are complete for the scope below. Production Firebase configuration and deployment were completed on 14 December 2026, and all core workflows were verified on the actual public website. Billing is disabled and the default Standard Firestore database uses the free tier in Mumbai.
+The [deployment record](../DEPLOYMENT.md) covers the original production release on 14 December 2026. That release verified the core workflows on the hosted application and recorded an unbilled Standard Firestore database in Mumbai. The demo enhancements below use the same Firebase Authentication, Firestore and Hosting architecture.
+
+## Demo walkthrough
+
+1. Open a visitor account and the trusted security account in separate browser profiles. Create a fictional visit in the visitor workspace.
+2. Approve the request from **Visitor management**. In the visitor workspace, open **View pass** and show the reference and print option.
+3. Search for the reference from **Visitor management**, verify the visitor and scheduled details, then check them in. Keep **Visitor operations** open in a separate admin tab to see the arrival and occupancy update.
+4. Check the visitor out. An open pass becomes unavailable, occupancy drops and the IST traffic chart records a departure.
+
+The pass reference matches the visit record. Reception verifies the current status in the authenticated admin workspace before admitting a visitor. The pass displays the name, host and scheduled time. It omits contact details and purpose.
+
+These screenshots were captured in Edge against the Firebase Authentication and Firestore emulators using fictional records.
+
+- [Approved visitor pass on mobile](screenshots/visitor-pass-mobile.png)
+- [Administrator traffic chart after checkout](screenshots/visitor-traffic.png)
+
+## Demo enhancement verification
+
+| Check | Result |
+| --- | --- |
+| Lint and production build | Passed. The production application bundle excludes the emulator project and authentication endpoint. |
+| Utility tests | 8 passed, including pass eligibility and traffic across an IST year boundary. |
+| Firestore rules | 18 passed against the official emulator. |
+| Browser workflow | 10 stages passed in Edge, with 11 Node test entries including the parent. Covered reference lookup, print layout, live pass status and checkout invalidation, traffic, mobile layout and visitor isolation. |
 
 ## Visitor experience
 
@@ -14,6 +37,7 @@ The application implementation, local verification and visual preview are comple
 - Finish registration if account creation succeeded but the initial profile was not saved.
 - Submit a visit with name, host, purpose, date and expected arrival time; contact number and organisation are optional.
 - Follow decisions, arrival and departure in real time.
+- Open or print a pass while the visit is approved or checked in.
 - Browse all visits, upcoming/active visits and previous visits.
 - Cancel pending requests, update a profile name and sign out.
 
@@ -25,8 +49,9 @@ The application implementation, local verification and visual preview are comple
 - Approve or reject pending requests, with an optional rejection reason.
 - Record check-in and check-out with server timestamps.
 - Monitor requests scheduled today, pending requests, current occupancy and visits completed today.
+- See confirmed arrivals and departures over the last seven IST dates, including today.
 - Review recent activity and complete visit history.
-- Search by name, host or purpose; filter by status/date and export the matching records as CSV.
+- Search by name, host, purpose or full pass reference. Filter by status and date and export the matching records as CSV.
 - Update a profile name and sign out.
 
 ![Administrator dashboard and recent activity](screenshots/admin-dashboard.png)
@@ -68,7 +93,7 @@ The interface includes responsive navigation/tables, labelled forms, keyboard fo
 
 ![Mobile visitor history](screenshots/mobile.png)
 
-## Verified delivery
+## Original production verification
 
 | Validation | Result |
 | --- | --- |
