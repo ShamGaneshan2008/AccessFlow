@@ -25,6 +25,14 @@ service cloud.firestore {
       return value is string && value.size() <= maxLength;
     }
 
+    function visitPath(visitId) {
+      return /databases/$(database)/documents/visits/$(visitId);
+    }
+
+    function slotPath(uid, time) {
+      return /databases/$(database)/documents/visitSlots/$(uid)/minutes/$(string(time.toMillis()));
+    }
+
     match /users/{uid} {
       // Administrator provisioning is a trusted Firebase console operation.
       // No dashboard reads other users' profiles; names are on the visit.
@@ -48,19 +56,28 @@ service cloud.firestore {
 
     match /visits/{visitId} {
       allow get, list: if isSelf(resource.data.visitorId) || hasRole('admin');
-      allow create: if hasRole('visitor') && validNewVisit(request.resource.data);
+      allow create: if hasRole('visitor') && validNewVisit(request.resource.data)
+        && getAfter(slotPath(request.auth.uid, request.resource.data.scheduledAt)).data.visitId == visitId
+        && audited('pending');
       allow update: if validUpdateTime()
-        && (ownerCancellation() || (hasRole('admin') && adminTransition()));
+        && (ownerCancellation() || (hasRole('admin') && adminTransition()))
+        && audited(request.resource.data.status);
+
+      function audited(status) {
+        let event = getAfter(/databases/$(database)/documents/visits/$(visitId)/audit/$(status)).data;
+        return event.occurredAt == request.time && event.actorId == request.auth.uid;
+      }
 
       function validNewVisit(visit) {
         let fields = [
           'visitorId', 'visitorName', 'contactNumber', 'organisation',
           'host', 'purpose', 'scheduledAt', 'status', 'createdAt', 'updatedAt',
-          'reviewedBy', 'reviewedAt', 'rejectionReason', 'checkedInAt', 'checkedOutAt'
+          'reviewedBy', 'reviewedAt', 'rejectionReason', 'checkedInAt', 'checkedOutAt', 'schemaVersion'
         ];
         return visit.keys().hasAll(fields)
           && visit.keys().hasOnly(fields)
           && visit.visitorId == request.auth.uid
+          && visit.schemaVersion is int && visit.schemaVersion == 2
           && requiredText(visit.visitorName, 100)
           && optionalText(visit.contactNumber, 40)
           && optionalText(visit.organisation, 120)
@@ -68,6 +85,8 @@ service cloud.firestore {
           && requiredText(visit.purpose, 500)
           && visit.scheduledAt is timestamp
           && visit.scheduledAt > request.time
+          && visit.scheduledAt.toMillis() % 60000 == 0
+          && visit.scheduledAt == timestamp.value(visit.scheduledAt.toMillis())
           && visit.status == 'pending'
           && visit.createdAt == request.time
           && visit.updatedAt == request.time
@@ -89,7 +108,7 @@ service cloud.firestore {
       function ownerCancellation() {
         return isSelf(resource.data.visitorId)
           && hasRole('visitor')
-          && resource.data.status == 'pending'
+          && resource.data.status in ['pending', 'approved']
           && request.resource.data.status == 'cancelled'
           && changedOnly(['status', 'updatedAt']);
       }
@@ -112,11 +131,48 @@ service cloud.firestore {
           || (resource.data.status == 'approved'
             && visit.status == 'checked_in'
             && visit.checkedInAt == request.time
+            && request.time < resource.data.scheduledAt + duration.value(2, 'h')
             && changedOnly(['status', 'updatedAt', 'checkedInAt']))
+          || (resource.data.status == 'approved'
+            && visit.status == 'expired'
+            && request.time >= resource.data.scheduledAt + duration.value(2, 'h')
+            && changedOnly(['status', 'updatedAt']))
           || (resource.data.status == 'checked_in'
             && visit.status == 'checked_out'
             && visit.checkedOutAt == request.time
             && changedOnly(['status', 'updatedAt', 'checkedOutAt']));
+      }
+
+      match /audit/{status} {
+        allow get: if hasRole('admin') || isSelf(get(visitPath(visitId)).data.visitorId);
+        allow list: if hasRole('admin');
+        allow create: if signedIn() && validAudit(request.resource.data);
+
+        function validAudit(event) {
+          let visit = getAfter(visitPath(visitId)).data;
+          let keys = ['actorId', 'visitId', 'previousStatus', 'status', 'operationId', 'occurredAt'];
+          return event.keys().hasAll(keys) && event.keys().hasOnly(keys)
+            && event.actorId == request.auth.uid && event.visitId == visitId && event.status == status
+            && event.operationId is string && event.operationId.matches('[a-f0-9-]{36}')
+            && event.occurredAt == request.time && visit.updatedAt == request.time && visit.status == status
+            && (status == 'pending'
+              ? !exists(visitPath(visitId)) && event.previousStatus == null
+              : get(visitPath(visitId)).data.status == event.previousStatus && event.previousStatus != status);
+        }
+      }
+    }
+
+    match /visitSlots/{uid}/minutes/{minute} {
+      allow get: if isSelf(uid);
+      allow create: if isSelf(uid) && validSlot(request.resource.data);
+
+      function validSlot(slot) {
+        let visit = getAfter(visitPath(slot.visitId)).data;
+        return slot.keys().hasOnly(['visitId'])
+          && slot.visitId is string && slot.visitId.matches('[A-Za-z0-9]{20}')
+          && visit.visitorId == uid && visit.schemaVersion == 2
+          && visit.createdAt == request.time
+          && minute == string(visit.scheduledAt.toMillis());
       }
     }
 
