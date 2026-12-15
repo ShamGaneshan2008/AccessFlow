@@ -2,6 +2,7 @@ import { doc, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { limits } from '../lib/validation';
 import { transitions } from '../lib/visitLifecycle';
+import { observeOperation } from '../lib/diagnostics';
 import { auditRef, recordAudit } from './audit';
 
 export async function changeVisitStatus(id, nextStatus, user, reason, operationId) {
@@ -10,7 +11,7 @@ export async function changeVisitStatus(id, nextStatus, user, reason, operationI
   if (rejectionReason.length > limits.rejectionReason) {
     throw Object.assign(new Error('The rejection reason is too long.'), { code: 'accessflow/invalid-details' });
   }
-  await runTransaction(db, async transaction => {
+  await observeOperation('Visit status update', () => runTransaction(db, async transaction => {
     const existing = await transaction.get(ref);
     const visit = existing.data();
     if (visit && visit.status !== nextStatus &&
@@ -32,5 +33,5 @@ export async function changeVisitStatus(id, nextStatus, user, reason, operationI
       if (event?.actorId === user.uid && event.operationId === operationId) return;
     }
     throw Object.assign(new Error('The visit has already changed.'), { code: 'accessflow/stale-visit' });
-  }, { maxAttempts: 4 });
+  }, { maxAttempts: 4 }));
 }
