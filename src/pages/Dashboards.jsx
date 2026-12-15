@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { Feedback, PageHeader } from '../components/Common';
+import { TrafficChart } from '../components/TrafficChart';
 import { VisitTable } from '../components/VisitTable';
 import { AuthContext } from '../context/AuthContext';
 import { VisitsContext } from '../context/VisitsContext';
@@ -78,7 +79,7 @@ export function VisitHistory() {
     return () => clearTimeout(timer);
   }, [showConfirmation]);
   return <>
-    <PageHeader eyebrow="VISITOR WORKSPACE" title="My visits" description="See every request you’ve submitted, or cancel a request that is still pending."
+    <PageHeader eyebrow="VISITOR WORKSPACE" title="My visits" description="Track your requests, open approved passes, and cancel pending visits."
       action={<NewVisitLink />} />
     {showConfirmation && <Feedback kind="success">Visit request submitted. Its progress will appear here.</Feedback>}
     <RecordPanel title="Visit history" description="Only you and authorized administrators can see these requests.">
@@ -182,7 +183,7 @@ export function NewVisit() {
         <ol>
           <li><strong>Submit your visit</strong><span>Your request starts as pending.</span></li>
           <li><strong>Wait for review</strong><span>Security will approve or reject the request.</span></li>
-          <li><strong>Check My visits</strong><span>You’ll see the latest status and any rejection reason there.</span></li>
+          <li><strong>Check My visits</strong><span>See the latest status and open your pass once approved.</span></li>
         </ol>
       </aside>
     </div>
@@ -204,6 +205,9 @@ export function AdminDashboard() {
       <Metric icon={DoorOpen} tone="green" label="Currently inside" count={counts?.inside} detail="Checked in, all dates" />
       <Metric icon={CheckCircle2} tone="violet" label="Completed today" count={counts?.completed} detail="Checked out today, IST" />
     </div>
+    <RecordPanel title="Visitor traffic" description="Arrivals and departures over the last seven days, including today (IST).">
+      <TrafficChart now={now} />
+    </RecordPanel>
     <RecordPanel title="Recent requests" description="Your latest visit requests, newest first."
       next={<Link className="text-button panel-link" to="/admin/visits">View all visits <ArrowRight size={16} aria-hidden="true" /></Link>}>
       <VisitTable visits={visits.slice(0, 8)} admin emptyTitle="No visit requests yet" emptyText="Visitor requests will appear here as soon as they’re submitted." />
@@ -235,7 +239,7 @@ export function ManageVisits() {
     <RecordPanel title="All visits" description="Manage requests from approval through check-out.">
       <div className="filter-bar">
         <label className="search-field">Search visits
-          <div className="input-with-icon"><Search size={18} aria-hidden="true" /><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, host, or purpose" /></div>
+          <div className="input-with-icon"><Search size={18} aria-hidden="true" /><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, host, purpose or pass reference" /></div>
         </label>
         <label>Status<select value={status} onChange={event => setStatus(event.target.value)}>
           <option value="">All statuses</option>
@@ -246,7 +250,7 @@ export function ManageVisits() {
       </div>
       {!loading && !error && <p className="record-count" role="status">{filtered.length} {filtered.length === 1 ? 'visit' : 'visits'}{active ? ` of ${visits.length}` : ''}</p>}
       <VisitTable visits={filtered} admin emptyTitle={active ? 'No matching visits' : 'No visit requests yet'}
-        emptyText={active ? 'Try a different name, status, or date.' : 'When a visitor submits a request, it will appear here.'}
+        emptyText={active ? 'Try a different search, status, or date.' : 'When a visitor submits a request, it will appear here.'}
         emptyAction={active ? <button type="button" className="button secondary" onClick={clear}>Clear filters</button> : null} />
     </RecordPanel>
   </>;
