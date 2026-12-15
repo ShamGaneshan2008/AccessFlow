@@ -3,6 +3,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { createAccount, endSession, refreshEmailStatus, requestVerification, signIn, signInWithGoogle, verificationSentAt, verifiedClaim, watchSession } from '../services/authentication';
 import { ensureVisitorProfile } from '../services/profiles';
+import { watchStaffOwner } from '../services/staffAccess';
 
 export const AuthContext = createContext(null);
 
@@ -10,6 +11,8 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState({ ready: false, user: null, error: '' });
   const [record, setRecord] = useState(null);
   const [revision, setRevision] = useState(0);
+  const [ownerRecord, setOwnerRecord] = useState(null);
+  const [ownerRevision, setOwnerRevision] = useState(0);
   const [provisioning, setProvisioning] = useState(false);
   const [lastVerification, setLastVerification] = useState(null);
   const uid = session.user?.uid;
@@ -24,12 +27,13 @@ export function AuthProvider({ children }) {
       if (previousUid !== user?.uid) {
         previousUid = user?.uid;
         setRecord(null);
+        setOwnerRecord(null);
         setSession({ ready: false, user: null, error: '' });
       }
       try {
         const verified = user ? await verifiedClaim(user) : false;
         if (generation === current) {
-          if (!verified) setRecord(null);
+          if (!verified) { setRecord(null); setOwnerRecord(null); }
           setSession({ ready: true, user, verified, error: '' });
         }
       } catch {
@@ -89,8 +93,30 @@ export function AuthProvider({ children }) {
   const matching = verified && record?.uid === uid && record?.revision === revision ? record : null;
   const profile = matching?.profile;
   const role = profile?.role === 'admin' || profile?.role === 'visitor' ? profile.role : null;
+  useEffect(() => {
+    if (!uid || !verified || role !== 'admin') return;
+    let active = true;
+    const update = (owner, phase = 'ready') => {
+      if (active) setOwnerRecord({ uid, ownerRevision, phase, owner });
+    };
+    const timer = setTimeout(() => update(false, 'unavailable'), 12000);
+    const stop = watchStaffOwner(uid, (owner, phase) => {
+      clearTimeout(timer);
+      update(owner, phase);
+    }, () => {
+      clearTimeout(timer);
+      update(false, 'unavailable');
+    });
+    return () => { active = false; clearTimeout(timer); stop(); };
+  }, [uid, verified, role, ownerRevision]);
+  const checkedOwner = verified && role === 'admin' && ownerRecord?.uid === uid && ownerRecord?.ownerRevision === ownerRevision
+    ? ownerRecord : null;
   const value = {
     user,
+    staffOwner: checkedOwner?.owner === true,
+    staffOwnerPending: role === 'admin' && !checkedOwner,
+    staffOwnerUnavailable: checkedOwner?.phase === 'unavailable',
+    retryStaffOwner: () => setOwnerRevision(number => number + 1),
     verified,
     role,
     profile,
