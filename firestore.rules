@@ -33,14 +33,37 @@ service cloud.firestore {
       return /databases/$(database)/documents/visitSlots/$(uid)/minutes/$(string(time.toMillis()));
     }
 
-    match /users/{uid} {
-      // Administrator provisioning is a trusted Firebase console operation.
-      // No dashboard reads other users' profiles; names are on the visit.
+    function ownerMarker(uid) {
+      return /databases/$(database)/documents/staffOwners/$(uid);
+    }
+
+    function isStaffOwner() {
+      return hasRole('admin') && exists(ownerMarker(request.auth.uid));
+    }
+
+    match /staffOwners/{uid} {
+      // Only trusted Firebase project operators may provision these markers.
+      // A verified client may check only its own marker, even if it is absent.
       allow get: if isSelf(uid);
+    }
+
+    match /users/{uid} {
+      allow get: if isSelf(uid) || isStaffOwner();
       allow create: if isSelf(uid) && validVisitorProfile(request.resource.data);
-      allow update: if isSelf(uid)
+      allow update: if (isSelf(uid)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName'])
-        && requiredText(request.resource.data.displayName, 100);
+        && requiredText(request.resource.data.displayName, 100))
+        || canManageRole(uid);
+
+      function canManageRole(targetUid) {
+        return isStaffOwner()
+          && request.auth.uid != targetUid
+          && !exists(ownerMarker(targetUid))
+          && resource.data.role in ['visitor', 'admin']
+          && request.resource.data.role in ['visitor', 'admin']
+          && request.resource.data.role != resource.data.role
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']);
+      }
 
       function validVisitorProfile(profile) {
         let fields = ['displayName', 'email', 'role', 'createdAt'];
