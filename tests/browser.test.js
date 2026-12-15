@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { provisionDemoAdmin } from '../scripts/seed-demo.js'
@@ -99,8 +100,10 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await visitor.locator('input[type="time"]').fill(`14:${minute}`)
     }
     await capture(visitor, 'new-visit')
+    const start = performance.now()
     await button(visitor, 'Submit request').click()
     await visitor.waitForURL('**/visitor/history')
+    t.diagnostic(`Visit submission to history: ${Math.round(performance.now() - start)} ms`)
   }
 
   function row(page, purpose) {
@@ -226,7 +229,10 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await admin.locator('input[name=password]').fill(adminCredentials.password)
     await button(admin, 'Sign in').click()
     await admin.waitForURL('**/admin')
+    const dashboardStart = performance.now()
     await adminDashboard.goto(base + '/admin')
+    await adminDashboard.locator('article').filter({ hasText: 'Pending requests' }).getByText('0', { exact: true }).waitFor()
+    t.diagnostic(`Admin dashboard to first confirmed count: ${Math.round(performance.now() - dashboardStart)} ms`)
     await admin.goto(base + '/admin/visits')
     await createVisit(allowed)
     await visitor.getByText('Visit request submitted. Its progress will appear here.', { exact: true }).waitFor()
@@ -323,6 +329,45 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await visitor.setViewportSize({ width: 390, height: 844 })
     await adminDashboard.getByRole('heading', { name: 'Recent activity', exact: true }).waitFor()
     await capture(adminDashboard, 'admin-dashboard')
+  })
+
+  await stage('notifications persist across reload and insights and archive show recorded data', async () => {
+    await visitor.goto(base + '/visitor/notifications')
+    const submitted = visitor.getByRole('listitem').filter({ hasText: 'Visit request submitted' })
+    await button(submitted, 'Mark as read').click()
+    await submitted.getByText(/· Read$/).waitFor()
+    await visitor.reload()
+    await submitted.getByText(/· Read$/).waitFor()
+    await visitor.goto(base + '/visitor/archive')
+    await visitor.getByRole('heading', { name: 'Visit archive' }).waitFor()
+    await visitor.getByText('Taylor Demo', { exact: true }).waitFor()
+    assert.equal(await button(visitor, 'Next').isDisabled(), true)
+    await admin.goto(base + '/admin/insights')
+    await admin.getByText(/Last server-confirmed visit snapshot/).waitFor()
+    await admin.getByText(/Insufficient history/).waitFor()
+    const today = admin.getByRole('term').filter({ hasText: 'Arrivals today' })
+    assert.equal(await today.locator('xpath=following-sibling::dd').innerText(), '1')
+  })
+
+  await stage('replayed form returns the existing visit and offline submission stays unsent', async () => {
+    requestMinute = 0
+    await createVisit(allowed)
+    await visitor.getByText('This request already exists in your visit history.', { exact: true }).waitFor()
+    await status(row(visitor, allowed), 'Checked out')
+    assert.equal(await row(visitor, allowed).count(), 1)
+    requestMinute = 1
+    await visitor.goto(base + '/visitor/new')
+    await labels(visitor, 'Host or department').fill('Facilities team')
+    await labels(visitor, 'Purpose').fill('Offline attempt fixture')
+    await labels(visitor, 'Requested date and time').fill(futureIst())
+    await visitorContext.setOffline(true)
+    try {
+      await button(visitor, 'Submit request').click()
+      await visitor.getByRole('alert').getByText(/Reconnect before submitting/).waitFor()
+    } finally { await visitorContext.setOffline(false) }
+    await admin.goto(base + '/admin/visits')
+    await status(row(admin, allowed), 'Checked out')
+    assert.equal(await row(admin, 'Offline attempt fixture').count(), 0)
   })
 
   await stage('visitor cancels pending request and admin can reject another', async () => {
