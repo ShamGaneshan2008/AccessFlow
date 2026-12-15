@@ -1,8 +1,8 @@
-import { useContext, useEffect, useState } from 'react';
+import { Suspense, useContext, useEffect, useState } from 'react';
 import {
-  CalendarClock, ClipboardList, LayoutDashboard, LogOut, Plus, Settings, ShieldAlert, ShieldCheck, UserRound,
+  Bell, CalendarClock, ClipboardList, LayoutDashboard, LogOut, Plus, Settings, ShieldAlert, ShieldCheck, UserRound,
 } from 'lucide-react';
-import { NavLink, Navigate, Outlet } from 'react-router-dom';
+import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import { VisitsProvider } from '../context/VisitsContext';
 import { authenticationMessage } from '../lib/errors';
@@ -77,16 +77,19 @@ const visitorNav = [
   { to: '/visitor', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/visitor/new', label: 'New request', icon: Plus },
   { to: '/visitor/history', label: 'My visits', icon: ClipboardList },
+  { to: '/visitor/notifications', label: 'Notifications', icon: Bell },
   { to: '/visitor/settings', label: 'Profile & settings', icon: Settings },
 ];
 const adminNav = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/admin/visits', label: 'Visitor management', icon: ClipboardList },
+  { to: '/admin/notifications', label: 'Notifications', icon: Bell },
   { to: '/admin/settings', label: 'Profile & settings', icon: Settings },
 ];
 
 export function Workspace() {
   const { user, role, profile, logout } = useContext(AuthContext);
+  const { pathname } = useLocation();
   const [logoutError, setLogoutError] = useState('');
   const [signingOut, setSigningOut] = useState(false);
   const now = useClock();
@@ -94,6 +97,7 @@ export function Workspace() {
   const base = admin ? '/admin' : '/visitor';
   const nav = admin ? adminNav : visitorNav;
   const RoleIcon = admin ? ShieldCheck : UserRound;
+  const needsVisits = !/\/(new|settings|archive)\/?$/i.test(pathname);
   async function handleLogout() {
     setSigningOut(true);
     setLogoutError('');
@@ -101,7 +105,7 @@ export function Workspace() {
     catch (error) { setLogoutError(authenticationMessage(error)); }
     finally { setSigningOut(false); }
   }
-  return <VisitsProvider key={`${user.uid}:${role}`} uid={user.uid} role={role}>
+  return <VisitsProvider key={`${user.uid}:${role}:${needsVisits}`} uid={user.uid} role={role} enabled={needsVisits}>
     <div className="workspace">
       <aside className="sidebar">
         <div className="sidebar-brand"><Brand to={base} /></div>
@@ -130,7 +134,7 @@ export function Workspace() {
         </header>
         <main id="main" className="dashboard-main">
           {logoutError && <Feedback>{logoutError}</Feedback>}
-          <Outlet context={{ now }} />
+          <Suspense fallback={<Loading>Loading workspace…</Loading>}><Outlet context={{ now }} /></Suspense>
         </main>
       </section>
     </div>
