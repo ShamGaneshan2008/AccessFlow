@@ -321,11 +321,18 @@ test('server time gates expiry and competing review or arrival writes have one w
     await assertFails(change(ref, admin, 'approved', { status: 'expired', updatedAt: serverTimestamp() }));
   }
   await env.withSecurityRulesDisabled(async context => {
-    await setDoc(visitRef(context.firestore(), 'overdue'), newVisit(alice, { status: 'approved', scheduledAt: epoch, createdAt: epoch, updatedAt: epoch }));
+    const db = context.firestore();
+    await setDoc(visitRef(db, 'overdue'), newVisit(alice, { status: 'approved', scheduledAt: epoch, createdAt: epoch, updatedAt: epoch }));
+    await setDoc(visitRef(db, 'arriving'), newVisit(alice, { status: 'approved', createdAt: epoch, updatedAt: epoch }));
   });
   const overdue = visitRef(actor(admin), 'overdue');
   await assertFails(change(overdue, admin, 'approved', { status: 'checked_in', updatedAt: serverTimestamp(), checkedInAt: serverTimestamp() }));
   await assertSucceeds(change(overdue, admin, 'approved', { status: 'expired', updatedAt: serverTimestamp() }));
+  const arriving = visitRef(actor(admin), 'arriving');
+  const checkIn = () => change(arriving, admin, 'approved', { status: 'checked_in', updatedAt: serverTimestamp(), checkedInAt: serverTimestamp() });
+  const attempts = await Promise.allSettled([checkIn(), checkIn()]);
+  assert.equal(attempts.filter(attempt => attempt.status === 'fulfilled').length, 1);
+  assert.equal((await getDoc(arriving)).get('status'), 'checked_in');
 });
 
 test('competing submissions cannot claim the same minute and leave no orphan visit', async () => {
@@ -340,6 +347,34 @@ test('competing submissions cannot claim the same minute and leave no orphan vis
   assert.equal((await getDocs(query(collection(db, 'visits'), where('visitorId', '==', alice)))).size, 2);
   await assertFails(getDoc(doc(actor(bob), slot.path)));
   await assertFails(deleteDoc(slot));
+});
+
+test('notification read receipts are visible only to their owner', async () => {
+  const path = ['users', alice, 'notificationReads', 'visit_submitted'];
+  const mine = doc(actor(alice), ...path);
+  await assertSucceeds(setDoc(mine, { readAt: serverTimestamp() }));
+  assert.ok((await assertSucceeds(getDoc(mine))).get('readAt') instanceof Timestamp);
+  for (const db of [actor(bob), actor(admin), anonymous()]) {
+    await assertFails(getDoc(doc(db, ...path)));
+    await assertFails(getDocs(collection(db, ...path.slice(0, -1))));
+    await assertFails(setDoc(doc(db, ...path.slice(0, -1), 'another_receipt'), { readAt: serverTimestamp() }));
+  }
+  await assertFails(updateDoc(mine, { readAt: serverTimestamp() }));
+});
+
+test('cursor queries preserve ownership and return distinct records across pages', async () => {
+  const { limit, orderBy, startAfter } = await import('firebase/firestore');
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(visitRef(context.firestore(), 'older-alice'), newVisit(alice, {
+      createdAt: Timestamp.fromMillis(epoch.toMillis() - 1), updatedAt: epoch,
+    }));
+  });
+  const db = actor(alice);
+  const constraints = [where('visitorId', '==', alice), orderBy('createdAt', 'desc'), limit(1)];
+  const first = await assertSucceeds(getDocs(query(collection(db, 'visits'), ...constraints)));
+  const second = await assertSucceeds(getDocs(query(collection(db, 'visits'), ...constraints, startAfter(first.docs[0]))));
+  assert.equal(first.docs[0].id, 'alice-visit');
+  assert.equal(second.docs[0].id, 'older-alice');
 });
 
 test('client deletes and writes to unknown collections or subcollections are denied', async () => {
