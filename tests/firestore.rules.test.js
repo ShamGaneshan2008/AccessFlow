@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import {
   collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, runTransaction,
-  serverTimestamp, setDoc, Timestamp, updateDoc, where,
+  serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 
 const projectId = 'demo-accessflow';
@@ -40,6 +41,29 @@ function newVisit(visitorId, overrides = {}) {
 function review(status = 'approved', overrides = {}) {
   return { status, updatedAt: serverTimestamp(), reviewedAt: serverTimestamp(),
     reviewedBy: admin, rejectionReason: '', ...overrides };
+}
+
+function setAudit(writer, ref, actorId, previousStatus, status, overrides = {}) {
+  writer.set(doc(ref, 'audit', status), {
+    actorId, visitId: ref.id, previousStatus, status, operationId: randomUUID(),
+    occurredAt: serverTimestamp(), ...overrides,
+  });
+}
+
+function requestBatch(db, uid, visit, ref = doc(collection(db, 'visits'))) {
+  const batch = writeBatch(db);
+  const minute = typeof visit.scheduledAt?.toMillis === 'function' ? visit.scheduledAt.toMillis() : future.toMillis();
+  batch.set(ref, visit);
+  batch.set(doc(db, 'visitSlots', uid, 'minutes', String(minute)), { visitId: ref.id });
+  setAudit(batch, ref, uid, null, 'pending');
+  return batch;
+}
+
+function change(ref, actorId, previous, patch, overrides) {
+  const batch = writeBatch(ref.firestore);
+  batch.update(ref, patch);
+  setAudit(batch, ref, actorId, previous, patch.status, overrides);
+  return batch.commit();
 }
 
 before(async () => {
@@ -149,8 +173,8 @@ test('visitor can query owned visits, not the full collection or other visitor r
 
 test('visitor can submit a valid pending request with multiline purpose and empty optional fields', async () => {
   const db = actor(alice);
-  const reference = visitRef(db, 'request');
-  await assertSucceeds(setDoc(reference, newVisit(alice, { purpose: 'Meeting\nwith Admissions' })));
+  const reference = doc(collection(db, 'visits'));
+  await assertSucceeds(requestBatch(db, alice, newVisit(alice, { schemaVersion: 2, purpose: 'Meeting\nwith Admissions' }), reference).commit());
   const result = await assertSucceeds(getDoc(reference));
   assert.equal(result.get('status'), 'pending');
   assert.equal(result.get('visitorId'), alice);
@@ -160,7 +184,7 @@ test('visitor can submit a valid pending request with multiline purpose and empt
 
 test('visit submission requires a valid trusted visitor profile', async () => {
   const db = actor(fresh);
-  await assertFails(setDoc(visitRef(db, 'orphan'), newVisit(fresh)));
+  await assertFails(requestBatch(db, fresh, newVisit(fresh, { schemaVersion: 2 })).commit());
 });
 
 test('visit submission requires own UID, pending status and pristine lifecycle metadata', async () => {
@@ -170,21 +194,21 @@ test('visit submission requires own UID, pending status and pristine lifecycle m
     { reviewedAt: epoch }, { checkedInAt: epoch }, { checkedOutAt: epoch },
     { rejectionReason: 'not pristine' }, { createdAt: epoch }, { updatedAt: epoch },
   ]) {
-    await assertFails(setDoc(visitRef(db, 'invalid'), newVisit(alice, invalid)));
+    await assertFails(requestBatch(db, alice, newVisit(alice, { schemaVersion: 2, ...invalid })).commit());
   }
 });
 
 test('visit submission rejects missing, extra, wrongly typed, blank and oversized fields', async () => {
   const db = actor(alice);
-  const missingHost = newVisit(alice);
+  const missingHost = newVisit(alice, { schemaVersion: 2 });
   delete missingHost.host;
-  await assertFails(setDoc(visitRef(db, 'invalid'), missingHost));
+  await assertFails(requestBatch(db, alice, missingHost).commit());
   for (const invalid of [
     { extra: true }, { visitorName: '' }, { host: ' \t' }, { purpose: 'A'.repeat(501) },
     { contactNumber: 1234 }, { organisation: 'A'.repeat(121) },
     { scheduledAt: '2099-01-01' }, { scheduledAt: epoch },
   ]) {
-    await assertFails(setDoc(visitRef(db, 'invalid'), newVisit(alice, invalid)));
+    await assertFails(requestBatch(db, alice, newVisit(alice, { schemaVersion: 2, ...invalid })).commit());
   }
 });
 
@@ -193,7 +217,7 @@ test('owner can cancel pending request, but cannot change visitor details or rea
   const ref = visitRef(db);
   await assertFails(updateDoc(ref, { status: 'cancelled', updatedAt: epoch }));
   await assertFails(updateDoc(ref, { status: 'cancelled', updatedAt: serverTimestamp(), host: 'Other' }));
-  await assertSucceeds(updateDoc(ref, { status: 'cancelled', updatedAt: serverTimestamp() }));
+  await assertSucceeds(change(ref, alice, 'pending', { status: 'cancelled', updatedAt: serverTimestamp() }));
   assert.equal((await getDoc(ref)).get('status'), 'cancelled');
   await assertFails(updateDoc(ref, { status: 'pending', updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(visitRef(actor(admin)), review()));
@@ -212,6 +236,7 @@ test('admin transaction can approve, check in and check out; owner sees server a
       const current = await txn.get(ref);
       assert.equal(current.get('status'), expected);
       txn.update(ref, changes);
+      setAudit(txn, ref, admin, expected, changes.status);
     }));
   }
   await transition('pending', review());
@@ -232,8 +257,8 @@ test('admin transaction can approve, check in and check out; owner sees server a
 
 test('admin can reject with or without a reason; rejected request is terminal', async () => {
   const db = actor(admin);
-  await assertSucceeds(updateDoc(visitRef(db), review('rejected', { rejectionReason: 'Office closed' })));
-  await assertSucceeds(updateDoc(visitRef(db, 'bob-visit'), review('rejected')));
+  await assertSucceeds(change(visitRef(db), admin, 'pending', review('rejected', { rejectionReason: 'Office closed' })));
+  await assertSucceeds(change(visitRef(db, 'bob-visit'), admin, 'pending', review('rejected')));
   assert.equal((await getDoc(visitRef(actor(alice)))).get('rejectionReason'), 'Office closed');
   await assertFails(updateDoc(visitRef(db), review()));
 });
@@ -256,11 +281,65 @@ test('even an administrator cannot modify immutable fields or set unrelated audi
   ]) {
     await assertFails(updateDoc(ref, review('approved', invalid)));
   }
-  await assertSucceeds(updateDoc(ref, review()));
-  await assertFails(updateDoc(visitRef(actor(alice)), { status: 'cancelled', updatedAt: serverTimestamp() }));
+  await assertSucceeds(change(ref, admin, 'pending', review()));
   await assertFails(updateDoc(ref, { status: 'checked_out', checkedOutAt: serverTimestamp(), updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(ref, { status: 'checked_in', checkedInAt: epoch, updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(ref, { status: 'checked_in', checkedInAt: serverTimestamp(), updatedAt: serverTimestamp(), reviewedBy: bob }));
+});
+
+test('audit companions are mandatory, private, immutable and tied to the real actor', async () => {
+  const db = actor(admin);
+  const ref = visitRef(db);
+  await assertFails(updateDoc(ref, review()));
+  await assertFails(change(ref, admin, 'pending', review(), { actorId: alice }));
+  await assertFails(change(ref, admin, 'checked_in', review()));
+  const orphan = writeBatch(db);
+  setAudit(orphan, ref, admin, 'pending', 'approved');
+  await assertFails(orphan.commit());
+  await assertSucceeds(change(ref, admin, 'pending', review()));
+  const audit = doc(ref, 'audit', 'approved');
+  assert.equal((await assertSucceeds(getDoc(audit))).get('actorId'), admin);
+  await assertSucceeds(getDoc(doc(visitRef(actor(alice)), 'audit', 'approved')));
+  await assertFails(getDoc(doc(visitRef(actor(bob)), 'audit', 'approved')));
+  await assertFails(getDocs(collection(visitRef(actor(alice)), 'audit')));
+  await assertFails(updateDoc(audit, { actorId: alice }));
+  await assertFails(deleteDoc(audit));
+});
+
+test('a visitor can cancel an approval and security cannot check in a cancelled visit', async () => {
+  const ref = visitRef(actor(admin));
+  await assertSucceeds(change(ref, admin, 'pending', review()));
+  await assertSucceeds(change(visitRef(actor(alice)), alice, 'approved', { status: 'cancelled', updatedAt: serverTimestamp() }));
+  await assertFails(change(ref, admin, 'cancelled', { status: 'checked_in', updatedAt: serverTimestamp(), checkedInAt: serverTimestamp() }));
+});
+
+test('server time gates expiry and competing review or arrival writes have one winner', async () => {
+  const ref = visitRef(actor(admin));
+  const results = await Promise.allSettled([change(ref, admin, 'pending', review()), change(ref, admin, 'pending', review('rejected'))]);
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+  if ((await getDoc(ref)).get('status') === 'approved') {
+    await assertFails(change(ref, admin, 'approved', { status: 'expired', updatedAt: serverTimestamp() }));
+  }
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(visitRef(context.firestore(), 'overdue'), newVisit(alice, { status: 'approved', scheduledAt: epoch, createdAt: epoch, updatedAt: epoch }));
+  });
+  const overdue = visitRef(actor(admin), 'overdue');
+  await assertFails(change(overdue, admin, 'approved', { status: 'checked_in', updatedAt: serverTimestamp(), checkedInAt: serverTimestamp() }));
+  await assertSucceeds(change(overdue, admin, 'approved', { status: 'expired', updatedAt: serverTimestamp() }));
+});
+
+test('competing submissions cannot claim the same minute and leave no orphan visit', async () => {
+  const db = actor(alice);
+  const visit = newVisit(alice, { schemaVersion: 2 });
+  const refs = [doc(collection(db, 'visits')), doc(collection(db, 'visits'))];
+  const results = await Promise.allSettled(refs.map(ref => requestBatch(db, alice, visit, ref).commit()));
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+  const slot = doc(db, 'visitSlots', alice, 'minutes', String(future.toMillis()));
+  const id = (await getDoc(slot)).get('visitId');
+  assert.ok(refs.some(ref => ref.id === id));
+  assert.equal((await getDocs(query(collection(db, 'visits'), where('visitorId', '==', alice)))).size, 2);
+  await assertFails(getDoc(doc(actor(bob), slot.path)));
+  await assertFails(deleteDoc(slot));
 });
 
 test('client deletes and writes to unknown collections or subcollections are denied', async () => {
