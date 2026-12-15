@@ -399,3 +399,101 @@ test('client deletes and writes to unknown collections or subcollections are den
     await assertFails(setDoc(doc(db, 'visits', 'alice-visit', 'private', 'record'), { arbitrary: true }));
   }
 });
+
+const owner = 'owner-admin';
+const otherOwner = 'other-owner-admin';
+const markedVisitor = 'marked-visitor';
+const markerOnly = 'owner-without-profile';
+const ownerRef = (db, uid) => doc(db, 'staffOwners', uid);
+
+async function seedStaffOwners() {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(profileRef(db, owner), profile(owner, { role: 'admin', createdAt: epoch })),
+      setDoc(profileRef(db, otherOwner), profile(otherOwner, { role: 'admin', createdAt: epoch })),
+      setDoc(profileRef(db, markedVisitor), profile(markedVisitor, { createdAt: epoch })),
+      ...[owner, otherOwner, markedVisitor, markerOnly].map(uid => setDoc(ownerRef(db, uid), {})),
+    ]);
+  });
+}
+
+test('only verified selves can get their own owner marker, including absent markers', async () => {
+  await seedStaffOwners();
+  const owned = await assertSucceeds(getDoc(ownerRef(actor(owner), owner)));
+  assert.equal(owned.exists(), true);
+  const missing = await assertSucceeds(getDoc(ownerRef(actor(admin), admin)));
+  assert.equal(missing.exists(), false);
+  for (const db of [actor(owner), actor(admin), actor(alice)]) {
+    await assertFails(getDoc(ownerRef(db, otherOwner)));
+    await assertFails(getDocs(collection(db, 'staffOwners')));
+  }
+  await assertFails(getDoc(ownerRef(actor(owner, false), owner)));
+  await assertFails(getDoc(ownerRef(anonymous(), owner)));
+});
+
+test('owner markers cannot be created, changed, or removed by any client role', async () => {
+  await seedStaffOwners();
+  for (const uid of [alice, admin, owner]) {
+    const db = actor(uid);
+    await assertFails(setDoc(ownerRef(db, fresh), {}));
+    await assertFails(updateDoc(ownerRef(db, owner), { extra: true }));
+    await assertFails(deleteDoc(ownerRef(db, owner)));
+  }
+  await assertFails(setDoc(ownerRef(actor(alice), alice), {}));
+  await assertSucceeds(getDoc(ownerRef(actor(owner), owner)));
+});
+
+test('an owner can look up a specific user but nobody can list profiles', async () => {
+  await seedStaffOwners();
+  const db = actor(owner);
+  assert.equal((await assertSucceeds(getDoc(profileRef(db, alice)))).get('role'), 'visitor');
+  assert.equal((await assertSucceeds(getDoc(profileRef(db, fresh)))).exists(), false);
+  for (const uid of [owner, admin, alice, markedVisitor, markerOnly]) {
+    await assertFails(getDocs(collection(actor(uid), 'users')));
+  }
+});
+
+test('only a verified admin with an owner marker can grant or remove manager access', async () => {
+  await seedStaffOwners();
+  for (const db of [
+    anonymous(), actor(alice), actor(admin), actor(owner, false), actor(markedVisitor), actor(markerOnly),
+  ]) {
+    await assertFails(updateDoc(profileRef(db, bob), { role: 'admin' }));
+    await assertFails(getDoc(profileRef(db, bob)));
+  }
+
+  const target = profileRef(actor(owner), bob);
+  const initial = (await getDoc(target)).data();
+  await assertFails(getDocs(collection(actor(bob), 'visits')));
+  await assertSucceeds(updateDoc(target, { role: 'admin' }));
+  assert.deepEqual((await getDoc(target)).data(), { ...initial, role: 'admin' });
+  await assertSucceeds(getDocs(collection(actor(bob), 'visits')));
+  await assertFails(updateDoc(profileRef(actor(bob), alice), { role: 'admin' }));
+  await assertSucceeds(updateDoc(target, { role: 'visitor' }));
+  assert.deepEqual((await getDoc(target)).data(), initial);
+  await assertFails(getDocs(collection(actor(bob), 'visits')));
+});
+
+test('role updates cannot target owners, the requester, or absent accounts, or touch other fields', async () => {
+  await seedStaffOwners();
+  const db = actor(owner);
+  for (const uid of [owner, otherOwner, markedVisitor, markerOnly]) {
+    await assertFails(updateDoc(profileRef(db, uid), { role: 'visitor' }));
+  }
+  await assertFails(updateDoc(profileRef(db, markedVisitor), { role: 'admin' }));
+  await assertFails(updateDoc(profileRef(db, fresh), { role: 'admin' }));
+  await assertFails(setDoc(profileRef(db, fresh), profile(fresh, { role: 'admin' })));
+  for (const patch of [
+    { role: 'owner' }, { role: 'visitor' }, { role: deleteField() },
+    { role: 'admin', email: 'changed@example.test' },
+    { role: 'admin', displayName: 'Changed Name' },
+    { role: 'admin', createdAt: serverTimestamp() }, { role: 'admin', extra: true },
+  ]) {
+    await assertFails(updateDoc(profileRef(db, bob), patch));
+  }
+  await assertFails(updateDoc(profileRef(db, bob), { displayName: 'Changed Name' }));
+  await assertFails(deleteDoc(profileRef(db, bob)));
+  await assertSucceeds(updateDoc(profileRef(db, owner), { displayName: 'Own Name' }));
+  assert.equal((await getDoc(profileRef(db, owner))).get('role'), 'admin');
+});
