@@ -41,8 +41,15 @@ export async function createAccount(name, email, password) {
   return observeOperation('Registration', async () => {
     await persist(false);
     const { user } = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    const [, sentAt] = await Promise.all([updateProfile(user, { displayName: name.trim() }), requestVerification(user)]);
-    return { uid: user.uid, sentAt };
+    const [, delivery] = await Promise.allSettled([
+      updateProfile(user, { displayName: name.trim() }),
+      requestVerification(user),
+    ]);
+    return {
+      uid: user.uid,
+      sentAt: delivery.status === 'fulfilled' ? delivery.value : null,
+      deliveryFailed: delivery.status === 'rejected',
+    };
   });
 }
 
