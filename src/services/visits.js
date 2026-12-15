@@ -102,11 +102,12 @@ export function visitMetrics(visits, today) {
 }
 
 export function filterVisits(visits, status, date, search) {
-  const term = search.trim().toLocaleLowerCase('en-IN');
+  const searchText = search.trim();
+  const term = searchText.toLocaleLowerCase('en-IN');
   return visits.filter(visit =>
     (!status || visit.status === status) &&
     (!date || dayKey(visit.scheduledAt) === date) &&
-    (!term || [visit.visitorName, visit.host, visit.purpose]
+    (!term || visit.id === searchText || [visit.visitorName, visit.host, visit.purpose]
       .some(value => value?.toLocaleLowerCase('en-IN').includes(term))),
   );
 }
