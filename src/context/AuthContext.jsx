@@ -21,11 +21,15 @@ export function AuthProvider({ children }) {
     const failed = () => setSession({ ready: true, user: null, error: 'Could not confirm your sign-in session. Reload to try again.' });
     const stop = watchSession(async user => {
       const current = ++generation;
+      if (previousUid !== user?.uid) {
+        previousUid = user?.uid;
+        setRecord(null);
+        setSession({ ready: false, user: null, error: '' });
+      }
       try {
         const verified = user ? await verifiedClaim(user) : false;
         if (generation === current) {
-          if (previousUid !== user?.uid || !verified) setRecord(null);
-          previousUid = user?.uid;
+          if (!verified) setRecord(null);
           setSession({ ready: true, user, verified, error: '' });
         }
       } catch {
