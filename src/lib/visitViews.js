@@ -1,9 +1,11 @@
 import { asDate, dayKey } from './time.js';
+import { approvalExpired } from './visitLifecycle.js';
 
 const dayMilliseconds = 86_400_000;
 
 export function canShowPass(visit, fromCache) {
-  return Boolean(visit && !fromCache && !visit.syncing && ['approved', 'checked_in'].includes(visit.status));
+  return Boolean(visit && !fromCache && !visit.syncing && (visit.status === 'checked_in'
+    || (visit.status === 'approved' && !approvalExpired(visit.scheduledAt))));
 }
 
 export function weeklyTraffic(visits, now) {
