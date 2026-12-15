@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
-import { provisionDemoAdmin } from '../scripts/seed-demo.js'
+import { emulatorEmailCode, provisionDemoAdmin, verifyDemoAccount } from '../scripts/seed-demo.js'
 import { nextVisitTime, parseVisitTime } from '../src/lib/time.js'
 
 const base = 'http://127.0.0.1:5178'
@@ -78,12 +78,74 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
   async function register(page, name, email) {
     await page.goto(base + '/register')
     await labels(page, 'Full name').waitFor()
-    await capture(page, 'registration')
+    if (email === visitorEmail) await capture(page, 'auth-registration')
     await labels(page, 'Full name').fill(name)
     await labels(page, 'Email address').fill(email)
     await page.locator('input[name=password]').fill(pw)
+    if (email === visitorEmail) {
+      await button(page, 'Show password').click()
+      assert.equal(await page.locator('input[name=password]').getAttribute('type'), 'text')
+      await button(page, 'Hide password').click()
+      await page.locator('input[name=confirmPassword]').fill('MismatchedExample!')
+      await button(page, 'Create account').click()
+      await page.getByText('The passwords do not match.', { exact: true }).waitFor()
+    }
+    await page.locator('input[name=confirmPassword]').fill(pw)
     await button(page, 'Create account').click()
+    await page.waitForURL('**/verify-email')
+    let code = await getCode(email, 'VERIFY_EMAIL')
+    assert.equal(await page.getByRole('button', { name: /^Resend in / }).isDisabled(), true)
+    if (email === visitorEmail) await capture(page, 'auth-verification-mobile')
+    await page.goto(base + '/visitor/history')
+    await page.waitForURL('**/verify-email')
+    await page.getByRole('button', { name: /^Resend in / }).waitFor()
+    if (email === visitorEmail) {
+      await page.clock.setSystemTime(new Date(Date.now() + 61_000))
+      await button(page, 'Resend verification email').click()
+      await page.getByText(/Verification email sent/).waitFor()
+      const replacement = await getCode(email, 'VERIFY_EMAIL')
+      assert.notEqual(replacement, code)
+      code = replacement
+      await page.clock.setSystemTime(new Date())
+      await page.goto(actionLink('verifyEmail', 'invalid-test-action'))
+      await button(page, 'Confirm email').click()
+      await page.getByRole('alert').getByText(/invalid|expired/i).waitFor()
+    }
+    await page.goto(actionLink('verifyEmail', code))
+    await button(page, 'Confirm email').click()
     await page.waitForURL('**/visitor')
+  }
+
+  async function getCode(email, event) {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const code = await emulatorEmailCode(email, event)
+      if (code) return code
+      await delay(100)
+    }
+    throw new Error(`The Auth Emulator did not create an ${event} action`)
+  }
+
+  function actionLink(mode, code) {
+    return `${base}/auth/action?${new URLSearchParams({ mode, oobCode: code })}`
+  }
+
+  async function googlePopup(page, label) {
+    const opened = page.waitForEvent('popup', { timeout: 10_000 })
+    await button(page, label).click()
+    const popup = await opened.catch(async failure => {
+      const error = await page.getByRole('alert').first().textContent({ timeout: 1000 }).catch(() => '')
+      throw new Error(`${failure.message} ${error}`, { cause: failure })
+    })
+    await popup.locator('#add-account-button').waitFor()
+    return popup
+  }
+
+  async function addGoogleAccount(popup, email, name, photo = '') {
+    await popup.locator('#add-account-button').click()
+    await popup.locator('#email-input').fill(email)
+    await popup.locator('#display-name-input').fill(name)
+    if (photo) await popup.locator('#profile-photo-input').fill(photo)
+    await popup.locator('#sign-in').click()
   }
 
   async function createVisit(purpose) {
@@ -131,7 +193,8 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
         firstFailure = true
         for (const page of [visitor, admin, adminDashboard, outsider]) {
           const state = await page.locator('body').innerText({ timeout: 1000 }).catch(() => '')
-          console.error('Browser diagnostics:', page.url(), state.slice(0, 400))
+          const location = new URL(page.url())
+          console.error('Browser diagnostics:', `${location.origin}${location.pathname}`, state.slice(0, 400))
         }
         console.error('Uncaught page errors:', pageErrors)
         throw error
@@ -201,6 +264,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
         body: JSON.stringify({ email, password: pw, returnSecureToken: true }),
       })
       assert.equal(response.ok, true, 'Create only the Auth account, as left by a failed profile write')
+      await verifyDemoAccount(email, (await response.json()).idToken)
       const page = await recoveryContext.newPage()
       page.on('pageerror', error => pageErrors.push(error.message))
       await page.goto(base + '/login')
@@ -224,9 +288,10 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
   await stage('admin signs in and sees a visitor request live', async () => {
     await admin.goto(base + '/login')
     await labels(admin, 'Email address').waitFor()
-    await capture(admin, 'login')
+    await capture(admin, 'auth-login')
     await labels(admin, 'Email address').fill(adminCredentials.email)
     await admin.locator('input[name=password]').fill(adminCredentials.password)
+    await admin.getByRole('checkbox', { name: 'Remember me' }).check()
     await button(admin, 'Sign in').click()
     await admin.waitForURL('**/admin')
     const dashboardStart = performance.now()
@@ -398,8 +463,95 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await labels(visitor, 'Full name').fill('Duplicate Demo')
     await labels(visitor, 'Email address').fill(visitorEmail)
     await visitor.locator('input[name=password]').fill(pw)
+    await visitor.locator('input[name=confirmPassword]').fill(pw)
     await button(visitor, 'Create account').click()
     await visitor.getByText('An account already uses this email address. Try signing in instead.', { exact: true }).waitFor()
+  })
+  await stage('password recovery stays generic, rejects invalid links, resets the password and remembers a session', async () => {
+    const changed = 'EmulatorReplacement!24'
+    await visitor.goto(base + '/forgot-password')
+    await capture(visitor, 'auth-reset')
+    await labels(visitor, 'Email address').fill(`absent-${id}@accessflow.example`)
+    await button(visitor, 'Send reset link').click()
+    const generic = /If an account can receive a reset email/
+    await visitor.getByText(generic).waitFor()
+    await visitor.reload()
+    await labels(visitor, 'Email address').fill(visitorEmail)
+    await button(visitor, 'Send reset link').click()
+    await visitor.getByText(generic).waitFor()
+    const reset = await getCode(visitorEmail, 'PASSWORD_RESET')
+    await visitor.goto(actionLink('resetPassword', 'expired-test-action'))
+    await visitor.getByRole('alert').getByText(/invalid|expired/i).waitFor()
+    await visitor.goto(actionLink('resetPassword', reset))
+    await labels(visitor, '^New password$').fill(changed)
+    await labels(visitor, '^Confirm password$').fill(changed)
+    await button(visitor, 'Save new password').click()
+    await visitor.getByText('Password updated. Sign in with your new AccessFlow password.').waitFor()
+    await labels(visitor, 'Email address').fill(visitorEmail)
+    await visitor.locator('input[name=password]').fill(changed)
+    await visitor.getByRole('checkbox', { name: 'Remember me' }).check()
+    await button(visitor, 'Sign in').click()
+    await visitor.waitForURL('**/visitor')
+    const retained = await visitorContext.newPage()
+    try {
+      await retained.goto(base + '/visitor/history')
+      await status(row(retained, allowed), 'Checked out')
+    } finally { await retained.close() }
+    await visitor.goto(base + '/visitor/settings')
+    await button(visitor, 'Change password').click()
+    await labels(visitor, '^Current password$').fill('WrongCurrentPassword!1')
+    await labels(visitor, '^New password$').fill(pw)
+    await labels(visitor, '^Confirm new password$').fill(pw)
+    await button(visitor, 'Save new password').click()
+    await visitor.getByText('The email address or password is incorrect.', { exact: true }).waitFor()
+    await labels(visitor, '^Current password$').fill(changed)
+    await labels(visitor, '^New password$').fill(pw)
+    await labels(visitor, '^Confirm new password$').fill(pw)
+    await button(visitor, 'Save new password').click()
+    await visitor.getByText('Your AccessFlow password was updated.').waitFor()
+  })
+
+  await stage('Google emulator sign-in creates a visitor, supports linking, and preserves existing records', async () => {
+    const googleContext = await browser.newContext()
+    const preventExternal = url => ['unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname)
+    await googleContext.route(preventExternal, route => route.abort())
+    await visitorContext.route(preventExternal, route => route.abort())
+    const avatar = 'https://avatar.accessflow.invalid/demo.png'
+    await googleContext.route(avatar, route => route.fulfill({
+      contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII=', 'base64'),
+    }))
+    try {
+      const google = await googleContext.newPage()
+      const demoEmail = `google-${id}@accessflow.example`
+      await google.goto(base + '/login')
+      const cancelled = await googlePopup(google, 'Continue with Google')
+      await cancelled.close()
+      await google.getByText(/Google sign-in was cancelled/).waitFor()
+      await addGoogleAccount(await googlePopup(google, 'Continue with Google'), demoEmail, 'Google Demo', avatar)
+      await google.getByRole('heading', { name: 'Welcome, Google' }).waitFor()
+      await google.goto(base + '/visitor/settings')
+      const photo = google.getByRole('img', { name: 'Account profile' })
+      await photo.waitFor()
+      assert.equal(await photo.getAttribute('src'), avatar)
+      await google.goto(base + '/admin')
+      await google.waitForURL('**/visitor')
+      await visitor.goto(base + '/visitor/settings')
+      await button(visitor, 'Connect Google').click()
+      await labels(visitor, '^Current password$').fill(pw)
+      const popup = await googlePopup(visitor, 'Verify and connect Google')
+      await addGoogleAccount(popup, visitorEmail, 'Linked Demo')
+      await visitor.getByText('Google is connected to this AccessFlow account.').waitFor()
+      await button(visitor, 'Sign out').click()
+      await visitor.waitForURL('**/login')
+      const returning = await googlePopup(visitor, 'Continue with Google')
+      await returning.getByText(visitorEmail, { exact: true }).click()
+      await visitor.waitForURL('**/visitor')
+      await visitor.goto(base + '/visitor/history')
+      await status(row(visitor, allowed), 'Checked out')
+    } finally {
+      await googleContext.close()
+      await visitorContext.unroute(preventExternal)
+    }
   })
   await stage('IST picker refreshes its default and preserves deliberately selected times', async () => {
     await outsider.goto(base + '/visitor/new')
