@@ -1,5 +1,13 @@
 # AccessFlow verification
 
+## In-app staff management verification — 15 December 2026
+
+The production build and lint passed. The suite passed 13 utility tests, 30 Firestore Rules tests, and all 16 Chromium browser stages (17 test entries including the parent suite), with zero failures. The browser used the official Firebase Auth and Firestore emulators with separate visitor, manager, and owner sessions, including a mobile-width owner screen.
+
+The owner located a registered account by its Account ID, confirmed and granted manager access, and revoked it without changing the account or the approved visit. The promoted user approved an actual emulator visit from the admin dashboard, then lost admin access. The existing application tests also covered rejection, check-in, check-out, and live visitor updates. Rules tests confirmed that visitors, ordinary managers, and unverified users cannot grant roles; clients cannot modify owner markers or list profiles. Owner-to-owner and mixed-field role writes are denied.
+
+These are local results, not a production rollout or a test of production Google accounts or email delivery.
+
 ## Production verification — 14 December 2026
 
 Verified the real website at [https://acessflow-7474b.web.app](https://acessflow-7474b.web.app), connected to project `acessflow-7474b`.
