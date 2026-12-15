@@ -1,35 +1,38 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, CalendarCheck, Check, Clock3, X } from 'lucide-react';
+import { useOutletContext } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import { VisitsContext } from '../context/VisitsContext';
 import { visitErrorMessage } from '../lib/errors';
 import { formatStamp } from '../lib/time';
 import { canShowPass } from '../lib/visitViews';
-import { changeVisitStatus, limits } from '../services/visits';
+import { changeVisitStatus } from '../services/visitActions';
+import { limits } from '../lib/validation';
+import { approvalExpired, transitions } from '../lib/visitLifecycle';
 import { EmptyState, Feedback, Loading, StatusBadge } from './Common';
 import { VisitorPass } from './VisitorPass';
 
 const actions = {
   approved: { label: 'Approve', title: 'Approve visit?', success: 'Visit approved.', description: 'The visitor will be able to see the approval in their dashboard.', icon: Check },
   rejected: { label: 'Reject', title: 'Reject visit?', success: 'Visit rejected.', description: 'The visitor will see the rejection and any reason you provide.', icon: X, danger: true },
-  cancelled: { label: 'Cancel request', title: 'Cancel this request?', success: 'Visit request cancelled.', description: 'The request will remain in your history but can no longer be approved.', icon: X, danger: true },
+  cancelled: { label: 'Cancel request', title: 'Cancel this request?', success: 'Visit request cancelled.', description: 'The visit will stay in your history. Any approval and visitor pass will end.', icon: X, danger: true },
   checked_in: { label: 'Check in', title: 'Check in visitor?', success: 'Visitor checked in.', description: 'This records the current time as their arrival and adds them to on-site occupancy.', icon: ArrowDownToLine },
   checked_out: { label: 'Check out', title: 'Check out visitor?', success: 'Visitor checked out.', description: 'This records the current time as their departure and removes them from on-site occupancy.', icon: ArrowUpFromLine },
+  expired: { label: 'Mark expired', title: 'Mark the approval expired?', success: 'Approval marked expired.', description: 'The scheduled time and arrival grace period have passed. Mark this visit as a no-show.', icon: Clock3 },
 };
 
-function availableActions(visit, admin) {
+function availableActions(visit, admin, now) {
   if (visit.syncing) return [];
-  if (!admin) return visit.status === 'pending' ? ['cancelled'] : [];
-  if (visit.status === 'pending') return ['approved', 'rejected'];
-  if (visit.status === 'approved') return ['checked_in'];
-  if (visit.status === 'checked_in') return ['checked_out'];
-  return [];
+  const options = transitions[admin ? 'admin' : 'visitor'][visit.status] ?? [];
+  if (admin && visit.status === 'approved') return [approvalExpired(visit.scheduledAt, now) ? 'expired' : 'checked_in'];
+  return options;
 }
 
 function VisitDialog({ selection, onClose, onSuccess }) {
   const { user } = useContext(AuthContext);
   const dialog = useRef(null);
   const dismissButton = useRef(null);
+  const submission = useRef(null);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -44,15 +47,19 @@ function VisitDialog({ selection, onClose, onSuccess }) {
   }, []);
   async function submit(event) {
     event.preventDefault();
-    if (busy) return;
+    if (submission.current?.running) return;
+    const trimmed = reason.trim();
+    const operationId = submission.current?.reason === trimmed ? submission.current.id : crypto.randomUUID();
+    submission.current = { id: operationId, reason: trimmed, running: true };
     setBusy(true);
     setError('');
     try {
-      await changeVisitStatus(visit.id, status, user, reason);
+      await changeVisitStatus(visit.id, status, user, reason, operationId);
       onSuccess(action.success);
     } catch (failure) {
       setError(visitErrorMessage(failure));
       setBusy(false);
+      submission.current.running = false;
     }
   }
   return <dialog ref={dialog} className="visit-dialog" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }} aria-labelledby="action-title" aria-describedby="action-description">
@@ -74,6 +81,7 @@ function VisitDialog({ selection, onClose, onSuccess }) {
 }
 
 export function VisitTable({ visits, admin = false, emptyTitle, emptyText, emptyAction, allowActions = true }) {
+  const { now } = useOutletContext();
   const { visits: authorizedVisits, loading, error, fromCache, retry } = useContext(VisitsContext);
   const [selection, setSelection] = useState(null);
   const [success, setSuccess] = useState('');
@@ -125,14 +133,14 @@ export function VisitTable({ visits, admin = false, emptyTitle, emptyText, empty
               {allowActions && <td role="cell" className="cell-actions">
                 <span className="mobile-cell-label" aria-hidden="true">Actions</span>
                 <div className="action-buttons">
-                  {availableActions(visit, admin).map(status => {
+                  {availableActions(visit, admin, now.getTime()).map(status => {
                     const ActionIcon = actions[status].icon;
                     return <button type="button" className={`button small ${actions[status].danger ? 'danger-outline' : 'secondary'}`} key={status} onClick={() => {
                       setSuccess('');
                       setSelection({ visit, status });
                     }}><ActionIcon size={15} aria-hidden="true" />{actions[status].label}</button>;
                   })}
-                  {availableActions(visit, admin).length === 0 && <span className="cell-detail">No actions</span>}
+                  {availableActions(visit, admin, now.getTime()).length === 0 && <span className="cell-detail">No actions</span>}
                 </div>
               </td>}
             </tr>)}
