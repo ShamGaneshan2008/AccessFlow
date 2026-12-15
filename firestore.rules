@@ -52,6 +52,14 @@ service cloud.firestore {
           && profile.email == request.auth.token.email
           && profile.createdAt == request.time;
       }
+
+      match /notificationReads/{notificationId} {
+        allow get, list: if isSelf(uid) && (hasRole('visitor') || hasRole('admin'));
+        allow create: if isSelf(uid) && (hasRole('visitor') || hasRole('admin'))
+          && notificationId.matches('[A-Za-z0-9_-]{1,128}')
+          && request.resource.data.keys().hasOnly(['readAt'])
+          && request.resource.data.readAt == request.time;
+      }
     }
 
     match /visits/{visitId} {
