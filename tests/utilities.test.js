@@ -1,8 +1,36 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { visitsCsv } from '../src/lib/csv.js';
-import { isUpcomingVisit, recentActivity } from '../src/lib/visitViews.js';
+import { canShowPass, isUpcomingVisit, recentActivity, weeklyTraffic } from '../src/lib/visitViews.js';
 import { dayKey, nextVisitTime, parseVisitTime } from '../src/lib/time.js';
+
+test('passes require an active confirmed visit and current server records', () => {
+  for (const status of ['approved', 'checked_in']) {
+    assert.equal(canShowPass({ status }, false), true);
+    assert.equal(canShowPass({ status }, true), false);
+    assert.equal(canShowPass({ status, syncing: true }, false), false);
+  }
+  for (const status of ['pending', 'rejected', 'cancelled', 'checked_out']) {
+    assert.equal(canShowPass({ status }, false), false);
+  }
+  assert.equal(canShowPass(undefined, false), false);
+});
+
+test('weekly traffic counts confirmed events on their own IST dates across a year boundary', () => {
+  const now = new Date('2026-12-31T18:30:00Z');
+  const days = weeklyTraffic([
+    { checkedInAt: new Date('2026-12-31T18:29:59Z'), checkedOutAt: now },
+    { checkedInAt: new Date('2026-12-25T18:30:00Z') },
+    { checkedInAt: new Date('2026-12-25T18:29:59Z') },
+    { checkedInAt: now, syncing: true },
+    { checkedInAt: null },
+  ], now);
+  assert.equal(days.length, 7);
+  assert.deepEqual(days[0], { date: '2026-12-26', arrivals: 1, departures: 0 });
+  assert.deepEqual(days.at(-2), { date: '2026-12-31', arrivals: 1, departures: 0 });
+  assert.deepEqual(days.at(-1), { date: '2027-01-01', arrivals: 0, departures: 1 });
+  assert.ok(days.slice(1, 5).every(day => day.arrivals === 0 && day.departures === 0));
+});
 
 test('visit dates use IST and reject invalid calendar input', () => {
   assert.equal(dayKey(new Date('2026-12-14T18:30:00Z')), '2026-12-15');
