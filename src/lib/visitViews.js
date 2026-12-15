@@ -1,4 +1,26 @@
-import { asDate } from './time.js';
+import { asDate, dayKey } from './time.js';
+
+const dayMilliseconds = 86_400_000;
+
+export function canShowPass(visit, fromCache) {
+  return Boolean(visit && !fromCache && !visit.syncing && ['approved', 'checked_in'].includes(visit.status));
+}
+
+export function weeklyTraffic(visits, now) {
+  const midnight = new Date(`${dayKey(now)}T00:00:00+05:30`).getTime();
+  const days = Array.from({ length: 7 }, (_, index) => ({
+    date: dayKey(new Date(midnight - (6 - index) * dayMilliseconds)), arrivals: 0, departures: 0,
+  }));
+  const byDate = new Map(days.map(day => [day.date, day]));
+  for (const visit of visits) {
+    if (visit.syncing) continue;
+    const arrival = byDate.get(dayKey(visit.checkedInAt));
+    const departure = byDate.get(dayKey(visit.checkedOutAt));
+    if (arrival) arrival.arrivals++;
+    if (departure) departure.departures++;
+  }
+  return days;
+}
 
 export function isUpcomingVisit(visit, now) {
   if (visit.status === 'checked_in') return true;
