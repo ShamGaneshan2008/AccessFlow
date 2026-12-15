@@ -356,3 +356,10 @@ input::placeholder, textarea::placeholder { color: #62728a; }
   .panel-link { min-height: 34px; }
   .form-grid, .request-aside ol { grid-template-columns: minmax(0, 1fr); }
 }
+
+.staff-preview { display: grid; align-content: start; justify-items: start; gap: 12px; border-top: 1px solid var(--soft-border); padding: clamp(13px, 2vw, 21px); }
+.staff-preview .settings-details { margin: 0; width: 100%; overflow-wrap: anywhere; }
+.account-id-share { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.account-id-share label { flex: 1 1 230px; }
+.account-id-share input { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.account-id-share + p:empty { display: none; }
