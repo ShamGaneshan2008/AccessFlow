@@ -103,6 +103,7 @@ export function AuthProvider({ children }) {
     resendVerification,
     refreshVerification: () => refreshEmailStatus(user),
     verificationSentAt: lastVerification?.uid === uid ? lastVerification?.sentAt : uid && verificationSentAt(uid),
+    verificationDeliveryFailed: lastVerification?.uid === uid && lastVerification?.deliveryFailed === true,
     retryProfile: () => setRevision(number => number + 1),
     login: signIn,
     logout: endSession,
