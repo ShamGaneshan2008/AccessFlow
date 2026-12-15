@@ -18,7 +18,7 @@ const epoch = Timestamp.fromMillis(1_700_000_000_000);
 const future = Timestamp.fromDate(new Date('2099-01-01T04:00:00Z'));
 let env;
 
-const actor = uid => env.authenticatedContext(uid, { email: exampleEmail(uid) }).firestore();
+const actor = (uid, verified = true) => env.authenticatedContext(uid, { email: exampleEmail(uid), email_verified: verified }).firestore();
 const anonymous = () => env.unauthenticatedContext().firestore();
 const profileRef = (db, uid) => doc(db, 'users', uid);
 const visitRef = (db, id = 'alice-visit') => doc(db, 'visits', id);
@@ -101,6 +101,20 @@ test('anonymous sessions cannot read profiles or visits or write', async () => {
   await assertFails(getDocs(collection(db, 'visits')));
   await assertFails(setDoc(profileRef(db, fresh), profile(fresh)));
   await assertFails(setDoc(visitRef(db, 'new'), newVisit(alice)));
+});
+
+test('an unverified existing visitor or admin cannot access protected Firestore data', async () => {
+  const visitor = actor(alice, false);
+  const security = actor(admin, false);
+  await assertFails(getDoc(profileRef(visitor, alice)));
+  await assertFails(getDoc(visitRef(visitor)));
+  await assertFails(getDocs(query(collection(visitor, 'visits'), where('visitorId', '==', alice))));
+  await assertFails(updateDoc(profileRef(visitor, alice), { displayName: 'New Name' }));
+  await assertFails(setDoc(profileRef(actor(fresh, false), fresh), profile(fresh)));
+  await assertFails(getDocs(collection(security, 'visits')));
+  await assertFails(change(visitRef(security), admin, 'pending', review()));
+  await assertSucceeds(getDoc(visitRef(actor(alice))));
+  await assertSucceeds(getDoc(visitRef(actor(admin))));
 });
 
 test('a newly authenticated visitor can create and read exactly their own profile', async () => {
