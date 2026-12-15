@@ -17,7 +17,7 @@ function EmailPanel({ title, description, icon: Icon = MailCheck, children }) {
 }
 
 export function VerifyEmail() {
-  const { user, verified, role, loading, resendVerification, refreshVerification, verificationSentAt, logout } = useContext(AuthContext);
+  const { user, verified, role, loading, resendVerification, refreshVerification, verificationSentAt, verificationDeliveryFailed, logout } = useContext(AuthContext);
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -50,8 +50,9 @@ export function VerifyEmail() {
     finally { setBusy(''); }
   }
 
-  return <EmailPanel title="Verify your email" description={<>Open the verification email for <strong>{user.email}</strong>. Once you confirm the address, check your status here.</>}>
-    {error && <Feedback>{error}</Feedback>}
+  const deliveryError = error || (verificationDeliveryFailed && 'AccessFlow could not send the verification email. Try resending it.');
+  return <EmailPanel title="Verify your email" description={<>Confirm <strong>{user.email}</strong> using the link in your verification email. You can request a new link below.</>}>
+    {deliveryError && <Feedback>{deliveryError}</Feedback>}
     {message && <Feedback kind="info">{message}</Feedback>}
     <div className="email-actions">
       <button className="button primary" type="button" disabled={Boolean(busy)} onClick={() => run('refresh')}>{busy === 'refresh' ? 'Checking…' : 'Check verification'}</button>
