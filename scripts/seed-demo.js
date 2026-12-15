@@ -29,31 +29,38 @@ export async function verifyDemoAccount(email, idToken) {
   await authPost('update', { oobCode: code })
 }
 
-export async function provisionDemoAdmin(
-  email = 'admin@accessflow.example',
-  password = randomBytes(18).toString('base64url'),
-) {
-  const { localId, idToken } = await authPost('signUp', { email, password, returnSecureToken: true })
-  await verifyDemoAccount(email, idToken)
+async function setDemoDocument(collection, uid, fields) {
   await json(await fetch(
-    `http://127.0.0.1:8080/v1/projects/${project}/databases/(default)/documents/users/${encodeURIComponent(localId)}`,
+    `http://127.0.0.1:8080/v1/projects/${project}/databases/(default)/documents/${collection}/${encodeURIComponent(uid)}`,
     {
       method: 'PATCH',
       headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields: {
-        displayName: { stringValue: 'AccessFlow Demo Admin' },
-        email: { stringValue: email },
-        role: { stringValue: 'admin' },
-        createdAt: { timestampValue: new Date().toISOString() },
-      } }),
+      body: JSON.stringify({ fields }),
     },
   ))
+}
+
+export async function provisionDemoAdmin(
+  email = 'admin@accessflow.example',
+  password = randomBytes(18).toString('base64url'),
+  { owner = false } = {},
+) {
+  const { localId, idToken } = await authPost('signUp', { email, password, returnSecureToken: true })
+  await verifyDemoAccount(email, idToken)
+  const now = { timestampValue: new Date().toISOString() }
+  await setDemoDocument('users', localId, {
+    displayName: { stringValue: 'AccessFlow Demo Admin' },
+    email: { stringValue: email },
+    role: { stringValue: 'admin' },
+    createdAt: now,
+  })
+  if (owner) await setDemoDocument('staffOwners', localId, { createdAt: now })
   return { email, password }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const admin = await provisionDemoAdmin()
+    const admin = await provisionDemoAdmin(undefined, undefined, { owner: true })
     console.log('Local emulator only. Use these credentials to sign in until the emulators stop:')
     console.log(`Email: ${admin.email}\nPassword: ${admin.password}`)
   } catch (error) {
