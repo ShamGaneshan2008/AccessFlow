@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, CalendarDays, CalendarPlus, CheckCircle2, ClipboardList, Clock3, DoorOpen, Download, Plus, Search,
 } from 'lucide-react';
-import { Link, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Feedback, PageHeader } from '../components/Common';
 import { TrafficChart } from '../components/TrafficChart';
 import { VisitTable } from '../components/VisitTable';
@@ -82,7 +82,8 @@ export function VisitHistory() {
     <PageHeader eyebrow="VISITOR WORKSPACE" title="My visits" description="Track your requests, open approved passes, and cancel pending visits."
       action={<NewVisitLink />} />
     {showConfirmation && <Feedback kind="success">{showConfirmation === 'existing' ? 'This request already exists in your visit history.' : 'Visit request submitted. Its progress will appear here.'}</Feedback>}
-    <RecordPanel title="Visit history" description="Only you and authorized administrators can see these requests.">
+    <RecordPanel title="Visit history" description="Only you and authorized administrators can see these requests."
+      next={<Link className="text-button panel-link" to="/visitor/archive">Browse archive <ArrowRight size={16} aria-hidden="true" /></Link>}>
       <div className="view-options" role="group" aria-label="Visit period">
         {[['all', 'All visits'], ['upcoming', 'Upcoming & active'], ['previous', 'Previous visits']].map(([value, label]) => <button type="button" key={value} className={`button small ${view === value ? 'primary' : 'secondary'}`} aria-pressed={view === value} onClick={() => setView(value)}>{label}</button>)}
       </div>
@@ -208,6 +209,7 @@ export function AdminDashboard() {
       <Metric icon={DoorOpen} tone="green" label="Currently inside" count={counts?.inside} detail="Checked in, all dates" />
       <Metric icon={CheckCircle2} tone="violet" label="Completed today" count={counts?.completed} detail="Checked out today, IST" />
     </div>
+    <p><Link className="text-button" to="/admin/insights">Operations insights <ArrowRight size={16} aria-hidden="true" /></Link></p>
     <RecordPanel title="Visitor traffic" description="Arrivals and departures over the last seven days, including today (IST).">
       <TrafficChart now={now} />
     </RecordPanel>
@@ -225,9 +227,15 @@ export function AdminDashboard() {
 
 export function ManageVisits() {
   const { visits, loading, error } = useContext(VisitsContext);
+  const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState('');
   const [date, setDate] = useState('');
-  const [search, setSearch] = useState('');
+  const [textSearch, setTextSearch] = useState('');
+  const search = params.get('reference') ?? textSearch;
+  function setSearch(value) {
+    setTextSearch(value);
+    if (params.has('reference')) setParams({}, { replace: true });
+  }
   const active = status || date || search.trim();
   const filtered = filterVisits(visits, status, date, search);
   function clear() {
@@ -236,9 +244,10 @@ export function ManageVisits() {
     setSearch('');
   }
   return <>
-    <PageHeader eyebrow="SECURITY WORKSPACE" title="Visitor management" description="Review requests, check visitors in and out, and search the complete record." action={
+    <PageHeader eyebrow="SECURITY WORKSPACE" title="Visitor management" description="Review requests, check visitors in and out, and search the complete record." action={<div className="action-buttons">
+      <Link className="button secondary" to="/admin/archive">Browse archive</Link>
       <button type="button" className="button secondary" disabled={loading || Boolean(error) || filtered.length === 0} onClick={() => downloadVisitsCsv(filtered, `accessflow-visits-${dayKey(new Date())}.csv`)}><Download size={17} aria-hidden />Export CSV</button>
-    } />
+    </div>} />
     <RecordPanel title="All visits" description="Manage requests from approval through check-out.">
       <div className="filter-bar">
         <label className="search-field">Search visits
