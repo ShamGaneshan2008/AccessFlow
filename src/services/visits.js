@@ -4,6 +4,7 @@ import {
 import { db } from '../lib/firebase';
 import { asDate, dayKey } from '../lib/time';
 import { visitFields } from '../lib/validation';
+import { observeOperation } from '../lib/diagnostics';
 import { recordAudit } from './audit';
 
 export { limits } from '../lib/validation';
@@ -36,7 +37,7 @@ export function createVisit(uid, values) {
   const slot = doc(db, 'visitSlots', uid, 'minutes', String(millis));
   const ref = doc(collection(db, 'visits'));
   const operationId = crypto.randomUUID();
-  return runTransaction(db, async transaction => {
+  return observeOperation('Visit submission', () => runTransaction(db, async transaction => {
     const reservation = await transaction.get(slot);
     if (reservation.exists()) {
       const previous = await transaction.get(doc(db, 'visits', reservation.get('visitId')));
@@ -62,7 +63,7 @@ export function createVisit(uid, values) {
     transaction.set(slot, { visitId: ref.id });
     recordAudit(transaction, ref, uid, null, 'pending', operationId);
     return { reused: false };
-  }, { maxAttempts: 4 });
+  }, { maxAttempts: 4 }));
 }
 
 export function visitMetrics(visits, today) {
