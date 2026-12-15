@@ -1,7 +1,7 @@
 import { lazy } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
-import { Guard, Workspace } from './components/Workspace';
+import { Guard, StaffOwnerGuard, Workspace } from './components/Workspace';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AdminDashboard, ManageVisits, NewVisit, VisitHistory, VisitorDashboard } from './pages/Dashboards';
 import { AuthPage, Landing, MissingPage, SetupRequired } from './pages/Public';
@@ -12,6 +12,7 @@ import { EmailAction, ForgotPassword, VerifyEmail } from './pages/EmailActions';
 const Notifications = lazy(() => import('./pages/Notifications'));
 const Operations = lazy(() => import('./pages/Operations'));
 const VisitArchive = lazy(() => import('./pages/VisitArchive'));
+const StaffAccess = lazy(() => import('./pages/StaffAccess'));
 
 export default function App() {
   return <ErrorBoundary><BrowserRouter>
@@ -43,6 +44,9 @@ export default function App() {
             <Route path="archive" element={<VisitArchive />} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="settings" element={<Settings />} />
+            <Route element={<StaffOwnerGuard />}>
+              <Route path="staff" element={<StaffAccess />} />
+            </Route>
           </Route>
         </Route>
         <Route path="*" element={<MissingPage />} />
