@@ -206,6 +206,13 @@ input::placeholder, textarea::placeholder { color: #62728a; }
 .activity-list p { margin-top: 4px; overflow-wrap: anywhere; }
 .activity-list time { font-size: .78rem; }
 .activity-message { padding: 20px; font-size: .9rem; }
+.insight-content { display: grid; gap: 13px; padding: clamp(13px, 2vw, 21px); line-height: 1.5; }
+.insight-metrics { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); margin: 0; }
+.insight-metrics div { border: 1px solid var(--soft-border); border-radius: 9px; padding: 11px; }
+.insight-metrics dt { color: var(--muted); }
+.insight-metrics dd { margin: 3px 0 0; font-weight: 700; }
+.insight-list { display: grid; gap: 7px; margin: 0; padding-inline-start: 19px; }
+.insight-list a { color: var(--blue-text); text-decoration: underline; }
 .settings-details { display: grid; gap: 7px; margin-bottom: 0; font-size: .86rem; line-height: 1.5; }
 .settings-details dt { margin-top: 10px; font-weight: 650; }
 .settings-details dd { margin: 0; color: var(--muted); }
