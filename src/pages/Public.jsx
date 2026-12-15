@@ -2,10 +2,12 @@ import { useContext, useState } from 'react';
 import {
   ArrowRight, CalendarPlus, CheckCheck, CircleAlert, ClipboardList, DoorOpen, KeyRound, ShieldCheck, Users,
 } from 'lucide-react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { authenticationMessage } from '../lib/errors';
 import { AuthContext } from '../context/AuthContext';
 import { Feedback, Loading, PublicFooter, PublicHeader } from '../components/Common';
+import { PasswordInput } from '../components/PasswordInput';
+import { maximumPasswordLength, minimumPasswordLength, passwordError, passwordStrength } from '../lib/passwords';
 import { limits } from '../services/visits';
 
 export function dashboardPath(role) { return role === 'admin' ? '/admin' : '/visitor'; }
@@ -17,7 +19,8 @@ const process = [
 ];
 
 export function Landing() {
-  const { user, role, loading, error } = useContext(AuthContext);
+  const { user, verified, role, loading, error } = useContext(AuthContext);
+  if (!loading && user && !verified) return <Navigate replace to="/verify-email" />;
   if (!loading && user && role && !error) return <Navigate replace to={dashboardPath(role)} />;
   return <>
     <PublicHeader>
@@ -68,13 +71,15 @@ export function Landing() {
 }
 
 export function AuthPage({ registration = false }) {
-  const { user, role, loading, error: sessionError, login, register } = useContext(AuthContext);
-  const [fields, setFields] = useState({ displayName: '', email: '', password: '' });
+  const { user, verified, role, loading, error: sessionError, login, loginWithGoogle, register } = useContext(AuthContext);
+  const { state } = useLocation();
+  const [fields, setFields] = useState({ displayName: '', email: '', password: '', confirmPassword: '' });
+  const [remember, setRemember] = useState(false);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState('');
   const Icon = registration ? Users : KeyRound;
   if (loading && !busy) return <><PublicHeader /><main id="main"><Loading>Checking your session…</Loading></main></>;
-  if (!loading && user) return <Navigate replace to={role ? dashboardPath(role) : '/visitor'} />;
+  if (!loading && user) return <Navigate replace to={!verified ? '/verify-email' : role ? dashboardPath(role) : '/visitor'} />;
   function update(event) {
     const { name, value } = event.target;
     setFields(previous => ({ ...previous, [name]: value }));
@@ -87,15 +92,25 @@ export function AuthPage({ registration = false }) {
       setError('Enter your full name.');
       return;
     }
-    setBusy(true);
+    const invalid = registration && passwordError(fields.password, fields.confirmPassword);
+    if (invalid) { setError(invalid); return; }
+    setBusy('email');
     try {
       if (registration) await register(fields.displayName, fields.email, fields.password);
-      else await login(fields.email, fields.password);
+      else await login(fields.email, fields.password, remember);
     } catch (failure) {
       setError(authenticationMessage(failure));
     } finally {
-      setBusy(false);
+      setBusy('');
     }
+  }
+  async function useGoogle() {
+    if (busy) return;
+    setBusy('google');
+    setError('');
+    try { await loginWithGoogle(remember); }
+    catch (failure) { setError(authenticationMessage(failure, { google: true })); }
+    finally { setBusy(''); }
   }
   return <>
     <PublicHeader>
@@ -103,20 +118,34 @@ export function AuthPage({ registration = false }) {
         {registration ? 'Sign in' : 'Create account'}
       </Link>
     </PublicHeader>
-    <main className="auth-main" id="main">
+    <main className="auth-main auth-entry" id="main">
+      <aside className="auth-sidebar">
+        <div className="tile-icon"><ShieldCheck size={24} aria-hidden="true" /></div>
+        <h2>{registration ? 'Your visits, in one place' : 'Access your workspace'}</h2>
+        <p>{registration ? 'Request a visit, follow its status, and show your pass at reception.' : 'Visitors can manage requests and passes. Security teams sign in to review arrivals and departures.'}</p>
+      </aside>
       <div className="auth-card">
         <div className="tile-icon"><Icon size={23} aria-hidden="true" /></div>
         <p className="eyebrow">{registration ? 'VISITOR REGISTRATION' : 'VISITOR & SECURITY ACCESS'}</p>
         <h1>{registration ? 'Create a visitor account' : 'Welcome back'}</h1>
         <p className="auth-description">{registration ? 'Set up your account to request and track your visits.' : 'Sign in to your AccessFlow workspace.'}</p>
         {(error || sessionError) && <Feedback>{error || sessionError}</Feedback>}
-        <form onSubmit={handleSubmit} className="auth-form">
+        {!registration && state?.action === 'reset' && <Feedback kind="success">Password updated. Sign in with your new AccessFlow password.</Feedback>}
+        {!registration && state?.action === 'verified' && <Feedback kind="success">Email verified. Sign in to open your workspace.</Feedback>}
+        <button className="button secondary full-width google-button" type="button" disabled={Boolean(busy)} onClick={useGoogle}>{busy === 'google' ? 'Opening Google…' : 'Continue with Google'}</button>
+        <div className="auth-divider">or continue with email</div>
+        <form onSubmit={handleSubmit} className="auth-form" aria-busy={Boolean(busy)}>
           {registration && <label>Full name <input name="displayName" type="text" value={fields.displayName} onChange={update} maxLength={limits.displayName} autoComplete="name" required /></label>}
           <label>Email address <input name="email" type="email" value={fields.email} onChange={update} maxLength={254} autoComplete="email" required /></label>
-          <label>Password <input name="password" type="password" value={fields.password} onChange={update} minLength={registration ? 6 : undefined} autoComplete={registration ? 'new-password' : 'current-password'} aria-describedby={registration ? 'password-help' : undefined} required /></label>
-          {registration && <p className="field-hint" id="password-help">Use at least six characters.</p>}
-          <button className="button primary full-width" type="submit" disabled={busy}>
-            {busy ? 'Please wait…' : registration ? 'Create account' : 'Sign in'} <ArrowRight size={17} aria-hidden="true" />
+          <PasswordInput label="Password" name="password" value={fields.password} onChange={update} minLength={registration ? minimumPasswordLength : undefined} maxLength={registration ? maximumPasswordLength : undefined} autoComplete={registration ? 'new-password' : 'current-password'} aria-describedby={registration ? 'password-help' : undefined} />
+          {registration && <><p className="field-hint" id="password-help">Create a separate AccessFlow password with at least 12 characters.{fields.password && <span className="password-strength" role="status"> Password strength {passwordStrength(fields.password)}</span>}</p>
+            <PasswordInput label="Confirm password" name="confirmPassword" value={fields.confirmPassword} onChange={update} autoComplete="new-password" maxLength={maximumPasswordLength} /></>}
+          {!registration && <div className="auth-options">
+            <label className="remember-option"><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />Remember me</label>
+            <Link to="/forgot-password">Forgot password?</Link>
+          </div>}
+          <button className="button primary full-width" type="submit" disabled={Boolean(busy)}>
+            {busy === 'email' ? 'Please wait…' : registration ? 'Create account' : 'Sign in'} <ArrowRight size={17} aria-hidden="true" />
           </button>
         </form>
         <p className="auth-switch">
@@ -124,7 +153,6 @@ export function AuthPage({ registration = false }) {
           <Link to={registration ? '/login' : '/register'}>{registration ? 'Sign in' : 'Create a visitor account'}</Link>
         </p>
       </div>
-      <p className="auth-note"><ShieldCheck size={17} aria-hidden="true" /> Security team accounts are provisioned by the site owner.</p>
     </main>
   </>;
 }
