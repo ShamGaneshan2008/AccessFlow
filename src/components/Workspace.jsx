@@ -1,6 +1,6 @@
 import { Suspense, useContext, useEffect, useState } from 'react';
 import {
-  Bell, CalendarClock, ClipboardList, LayoutDashboard, LogOut, Plus, Settings, ShieldAlert, ShieldCheck, UserRound,
+  Bell, CalendarClock, ClipboardList, LayoutDashboard, LogOut, Plus, Settings, ShieldAlert, ShieldCheck, UserRound, UserRoundCog,
 } from 'lucide-react';
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
@@ -31,6 +31,18 @@ export function Guard({ role }) {
   if (auth.error || (auth.user && !auth.role)) return <ProfileRecovery />;
   if (!auth.user) return <Navigate replace to="/login" />;
   if (auth.role !== role) return <Navigate replace to={auth.role === 'admin' ? '/admin' : '/visitor'} />;
+  return <Outlet />;
+}
+
+export function StaffOwnerGuard() {
+  const { staffOwner, staffOwnerPending, staffOwnerUnavailable, retryStaffOwner } = useContext(AuthContext);
+  if (staffOwnerPending) return <Loading>Checking staff administration access…</Loading>;
+  if (staffOwnerUnavailable) return <section className="state-panel">
+    <h1>Could not confirm owner access</h1>
+    <Feedback>Staff access is unavailable until your owner permission can be checked.</Feedback>
+    <button type="button" className="button secondary" onClick={retryStaffOwner}>Try again</button>
+  </section>;
+  if (!staffOwner) return <Navigate replace to="/admin" />;
   return <Outlet />;
 }
 
@@ -89,16 +101,16 @@ const adminNav = [
 ];
 
 export function Workspace() {
-  const { user, role, profile, logout } = useContext(AuthContext);
+  const { user, role, profile, logout, staffOwner } = useContext(AuthContext);
   const { pathname } = useLocation();
   const [logoutError, setLogoutError] = useState('');
   const [signingOut, setSigningOut] = useState(false);
   const now = useClock();
   const admin = role === 'admin';
   const base = admin ? '/admin' : '/visitor';
-  const nav = admin ? adminNav : visitorNav;
+  const nav = admin ? (staffOwner ? [...adminNav, { to: '/admin/staff', label: 'Staff access', icon: UserRoundCog }] : adminNav) : visitorNav;
   const RoleIcon = admin ? ShieldCheck : UserRound;
-  const needsVisits = !/\/(new|settings|archive)\/?$/i.test(pathname);
+  const needsVisits = !/\/(new|settings|archive|staff)\/?$/i.test(pathname);
   async function handleLogout() {
     setSigningOut(true);
     setLogoutError('');
