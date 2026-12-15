@@ -58,6 +58,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
   const allowed = `Campus tour ${id}`
   const cancelled = `Workshop visit ${id}`
   const rejected = `Fixture visit ${id}`
+  let requestMinute = 0
   const button = (page, name) => page.getByRole('button', { name, exact: true })
   const screenshots = process.env.ACCESSFLOW_SCREENSHOTS_DIR
   if (screenshots) await mkdir(screenshots, { recursive: true })
@@ -90,11 +91,12 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await labels(visitor, 'Host or department').fill('Facilities team')
     await labels(visitor, 'Purpose').fill(purpose)
     const scheduled = visitor.locator('input[type="datetime-local"]')
+    const minute = String(requestMinute++).padStart(2, '0')
     if (await scheduled.count()) {
-      await scheduled.fill(futureIst())
+      await scheduled.fill(`${futureIst().slice(0, -2)}${minute}`)
     } else {
       await visitor.locator('input[type="date"]').fill(futureIst().slice(0, 10))
-      await visitor.locator('input[type="time"]').fill('14:00')
+      await visitor.locator('input[type="time"]').fill(`14:${minute}`)
     }
     await capture(visitor, 'new-visit')
     await button(visitor, 'Submit request').click()
