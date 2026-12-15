@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -26,7 +26,11 @@ function futureIst() {
 }
 
 test('real Firebase browser flow: requests, live lifecycle, roles and responsive UI', { timeout: 150_000 }, async (t) => {
-  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'demo', '--host', '127.0.0.1', '--port', '5178', '--strictPort'], { stdio: 'inherit' })
+  const vite = 'node_modules/vite/bin/vite.js'
+  const build = spawnSync(process.execPath, [vite, 'build', '--mode', 'demo', '--outDir', 'dist-demo'], { stdio: 'inherit' })
+  assert.ifError(build.error)
+  assert.equal(build.status, 0, 'Build the emulator bundle before starting browser checks')
+  const server = spawn(process.execPath, [vite, 'preview', '--outDir', 'dist-demo', '--host', '127.0.0.1', '--port', '5178', '--strictPort'], { stdio: 'inherit' })
   t.after(() => server.kill('SIGTERM'))
   await waitForServer()
   const browser = await chromium.launch({
@@ -226,6 +230,8 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await visitor.getByText('Visit request submitted. Its progress will appear here.', { exact: true }).waitFor()
     await status(row(admin, allowed), 'Pending')
     await status(row(visitor, allowed), 'Pending')
+    assert.equal(await button(row(visitor, allowed), 'View pass').count(), 0)
+    await adminDashboard.getByText('No arrivals or departures recorded in the last seven days.').waitFor()
     await adminDashboard.locator('article').filter({ hasText: 'Pending requests' }).getByText('1', { exact: true }).waitFor()
     await labels(admin, 'Search visits').fill(allowed.toUpperCase())
     await status(row(admin, allowed), 'Pending')
@@ -252,14 +258,44 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
   await stage('visitor receives approval, arrival and checkout live', async () => {
     const record = row(admin, allowed)
     const mine = row(visitor, allowed)
+    const pass = visitor.getByRole('dialog', { name: 'Visitor pass' })
+    const traffic = adminDashboard.getByRole('list', { name: 'Daily visitor traffic' })
     for (const [action, statusText] of [['Approve', 'Approved'], ['Check in', 'Checked in'], ['Check out', 'Checked out']]) {
       await confirm(admin, record, action)
       await status(record, statusText)
-      await status(mine, statusText)
+      if (statusText === 'Approved') {
+        await status(mine, statusText)
+        await button(mine, 'View pass').click()
+        await pass.getByText('Taylor Demo', { exact: true }).waitFor()
+        const reference = await pass.locator('code').innerText()
+        await labels(admin, 'Search visits').fill(`${reference}x`)
+        await admin.getByText('No matching visits', { exact: true }).waitFor()
+        await labels(admin, 'Search visits').fill(reference)
+        await record.waitFor()
+        await visitor.evaluate(() => { window.print = () => { document.body.dataset.printInvoked = 'true' } })
+        await button(pass, 'Print pass').click()
+        assert.equal(await visitor.locator('body').getAttribute('data-print-invoked'), 'true')
+        await visitor.emulateMedia({ media: 'print' })
+        assert.equal(await visitor.locator('#root').isVisible(), false)
+        assert.equal(await pass.isVisible(), true)
+        await visitor.emulateMedia({ media: 'screen' })
+        await capture(visitor, 'visitor-pass-mobile')
+        await labels(admin, 'Search visits').fill('')
+      }
       if (statusText === 'Checked in') {
+        await pass.getByText('Checked in', { exact: true }).waitFor()
+        await traffic.getByText(/1 arrivals, 0 departures/).waitFor()
         await adminDashboard.locator('article').filter({ hasText: 'Currently inside' }).getByText('1', { exact: true }).waitFor()
       }
     }
+    await pass.getByText(/This pass is unavailable/).waitFor()
+    assert.equal(await button(pass, 'Print pass').count(), 0)
+    await visitor.keyboard.press('Escape')
+    assert.equal(await pass.count(), 0)
+    await status(mine, 'Checked out')
+    assert.equal(await button(mine, 'View pass').count(), 0)
+    await traffic.getByText(/1 arrivals, 1 departures/).waitFor()
+    await capture(adminDashboard, 'live-visitor-traffic')
     assert.equal(await button(mine, 'Cancel request').count(), 0)
     await mine.getByText(/^In:/).waitFor()
     await mine.getByText(/^Out:/).waitFor()
