@@ -1,6 +1,6 @@
 # Production deployment and verification
 
-## Current status
+## Original release: 14 December 2026
 
 **Working public URL:** [https://acessflow-7474b.web.app](https://acessflow-7474b.web.app)
 
@@ -56,19 +56,11 @@ No paid billing, paid recovery features or hosted CI runs were enabled.
 
    Do not register the administrator through the public visitor sign-up form. Use a unique password and keep credentials out of Git and screenshots.
 
-## Deploy
+## Deploy a newer release
 
-For future releases, rebuild from the existing source and target this project explicitly:
+This page records the original production release. The results above do not verify Google sign-in, verification email delivery, or the V2 data model.
 
-```sh
-npm run lint
-npm run build
-npm test
-npm run test:e2e
-npx firebase deploy --project acessflow-7474b --only auth,firestore:rules,firestore:indexes,hosting
-```
-
-If the project has multiple Hosting sites or already serves another application, verify the intended site before deploying. Do not run `firebase init`; the configuration is already included.
+For a current checkout, follow the [production identity setup in README.md](README.md#production-identity-setup-and-deployment) and the [V2 engineering report](ACCESSFLOW_V2_REPORT.md). Keep the project on Spark. Verify existing administrators' emails and configure the Google provider and email action templates before publishing the new sign-in screens. Deploy the required Firestore index and wait until it is ready, then deploy the matching Rules and Hosting build together as described in those guides. Do not use a Hosting-only update to move from the original release to V2.
 
 ## Repeat live verification after future releases
 
