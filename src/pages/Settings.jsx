@@ -2,6 +2,7 @@ import { useContext, useState } from 'react';
 import { ShieldCheck, UserRound } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
 import { Feedback, PageHeader } from '../components/Common';
+import { AccountSecurity } from '../components/AccountSecurity';
 import { updateProfileName } from '../services/profiles';
 import { limits } from '../services/visits';
 
@@ -11,6 +12,7 @@ export function Settings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const photo = [user.photoURL, ...user.providerData.map(provider => provider.photoURL)].find(url => url?.startsWith('https://'));
   async function submit(event) {
     event.preventDefault();
     if (busy) return;
@@ -31,16 +33,18 @@ export function Settings() {
           {error && <Feedback>{error}</Feedback>}
           {saved && <Feedback kind="success">Profile updated.</Feedback>}
           <label>Full name<input value={displayName} onChange={event => { setDisplayName(event.target.value); setSaved(false); }} maxLength={limits.displayName} autoComplete="name" required disabled={busy} /></label>
-          <label>Email address<input value={user.email ?? ''} type="email" readOnly /></label>
+          <label>Verified email address<input value={user.email ?? ''} type="email" readOnly /></label>
           <p className="field-hint">To change your sign-in email or access role, contact the site owner.</p>
           <div className="form-actions"><button className="button primary" type="submit" disabled={busy}><UserRound size={17} aria-hidden />{busy ? 'Saving…' : 'Save profile'}</button></div>
         </form>
       </section>
       <aside className="request-aside">
-        <div className="tile-icon"><ShieldCheck size={22} aria-hidden /></div>
+        {photo ? <img className="profile-photo" src={photo} alt="Account profile" width="56" height="56" referrerPolicy="no-referrer" />
+          : <div className="tile-icon"><ShieldCheck size={22} aria-hidden /></div>}
         <h2>Workspace settings</h2>
         <dl className="settings-details"><dt>Access role</dt><dd>{role === 'admin' ? 'Administrator' : 'Visitor'}</dd><dt>Time zone</dt><dd>Indian Standard Time (IST)</dd><dt>Account security</dt><dd>Use the Sign out button when you finish on a shared device.</dd></dl>
       </aside>
     </div>
+    <AccountSecurity user={user} />
   </>;
 }
