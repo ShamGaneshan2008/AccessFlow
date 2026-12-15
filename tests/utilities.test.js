@@ -5,6 +5,16 @@ import { canShowPass, isUpcomingVisit, recentActivity, weeklyTraffic } from '../
 import { dayKey, nextVisitTime, parseVisitTime } from '../src/lib/time.js';
 import { scheduleInsights, visitorAnalytics } from '../src/lib/operationsInsights.js';
 import { visitNotifications } from '../src/lib/visitNotifications.js';
+import { passwordError, passwordStrength } from '../src/lib/passwords.js';
+
+test('password rules reject short and mismatched new credentials and preserve whitespace', () => {
+  assert.match(passwordError('short', 'short'), /between 12 and 128/);
+  assert.match(passwordError('a'.repeat(129), 'a'.repeat(129)), /between 12 and 128/);
+  assert.match(passwordError(' ExamplePass!42 ', 'ExamplePass!42'), /do not match/);
+  assert.equal(passwordError(' ExamplePass!42 ', ' ExamplePass!42 '), '');
+  assert.equal(passwordStrength('aaaaaaaaaaaa'), 'Weak');
+  assert.equal(passwordStrength('LongExample!42'), 'Strong');
+});
 
 test('scheduling finds same-host overlaps and suggests a gap after contiguous bookings', () => {
   const now = new Date('2026-12-15T00:00:00Z');
