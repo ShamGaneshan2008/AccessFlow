@@ -16,6 +16,9 @@ export function authenticationMessage(error) {
 }
 
 export function visitErrorMessage(error) {
+  if (error?.code === 'accessflow/duplicate-slot') return 'You already have a request for that minute. Open My visits or choose a different time.';
+  if (error?.code === 'accessflow/stale-visit') return 'This visit has already changed. Close this dialog and review its latest status.';
+  if (error?.code === 'accessflow/invalid-details') return error.message;
   if (error?.code === 'permission-denied') return 'This action is not allowed for your account or this request’s current status.';
   if (error?.code === 'unavailable' || error?.code === 'failed-precondition') {
     return 'Firestore could not complete this action. Check your connection and try again.';
