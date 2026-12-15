@@ -31,6 +31,10 @@ jobs:
       - run: npm run lint
       - run: node --experimental-test-coverage --test tests/utilities.test.js
       - run: npm run test:rules
-      - run: npm run test:e2e
+      - name: Run browser tests without publishing emulator email codes
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run test:e2e 2>&1 | sed -E 's/(oobCode=)[^&[:space:]]+/\1[redacted]/g'
       - run: npm run build
       - run: npm audit --audit-level=high
