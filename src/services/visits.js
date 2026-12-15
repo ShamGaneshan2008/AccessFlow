@@ -1,35 +1,13 @@
 import {
-  Timestamp, addDoc, collection, doc, onSnapshot, query, runTransaction, serverTimestamp, where,
+  Timestamp, collection, doc, onSnapshot, query, runTransaction, serverTimestamp, where,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { asDate, dayKey } from '../lib/time';
+import { visitFields } from '../lib/validation';
+import { recordAudit } from './audit';
 
-export const statusLabels = {
-  pending: 'Pending',
-  approved: 'Approved',
-  rejected: 'Rejected',
-  cancelled: 'Cancelled',
-  checked_in: 'Checked in',
-  checked_out: 'Checked out',
-};
-
-const lifecycle = {
-  approved: 'pending',
-  rejected: 'pending',
-  cancelled: 'pending',
-  checked_in: 'approved',
-  checked_out: 'checked_in',
-};
-
-export const limits = {
-  displayName: 100,
-  visitorName: 100,
-  contactNumber: 40,
-  organisation: 120,
-  host: 120,
-  purpose: 500,
-  rejectionReason: 300,
-};
+export { limits } from '../lib/validation';
+export { statusLabels } from '../lib/visitLifecycle';
 
 export function subscribeVisits(uid, role, onData, onError) {
   const visits = collection(db, 'visits');
@@ -50,45 +28,41 @@ export function subscribeVisits(uid, role, onData, onError) {
 }
 
 export function createVisit(uid, values) {
-  return addDoc(collection(db, 'visits'), {
-    visitorId: uid,
-    visitorName: values.visitorName.trim(),
-    contactNumber: values.contactNumber.trim(),
-    organisation: values.organisation.trim(),
-    host: values.host.trim(),
-    purpose: values.purpose.trim(),
-    scheduledAt: Timestamp.fromDate(values.scheduledAt),
-    status: 'pending',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-    reviewedBy: null,
-    reviewedAt: null,
-    rejectionReason: '',
-    checkedInAt: null,
-    checkedOutAt: null,
-  });
-}
-
-export function changeVisitStatus(id, nextStatus, user, reason = '') {
-  if (!Object.hasOwn(lifecycle, nextStatus)) throw new Error('Invalid visit action.');
-  const ref = doc(db, 'visits', id);
+  const fields = visitFields(values);
+  const millis = asDate(values.scheduledAt)?.getTime();
+  if (!Number.isFinite(millis) || millis <= Date.now() || millis % 60_000 !== 0) {
+    throw Object.assign(new Error('Choose a future visit minute.'), { code: 'accessflow/invalid-details' });
+  }
+  const slot = doc(db, 'visitSlots', uid, 'minutes', String(millis));
+  const ref = doc(collection(db, 'visits'));
+  const operationId = crypto.randomUUID();
   return runTransaction(db, async transaction => {
-    const existing = await transaction.get(ref);
-    if (!existing.exists() || existing.data().status !== lifecycle[nextStatus]) {
-      throw new Error('This request has already changed. Close this dialog and review its latest status.');
+    const reservation = await transaction.get(slot);
+    if (reservation.exists()) {
+      const previous = await transaction.get(doc(db, 'visits', reservation.get('visitId')));
+      if (previous.exists() && Object.entries(fields).every(([field, value]) => previous.get(field) === value)) {
+        return { reused: true };
+      }
+      throw Object.assign(new Error('This minute already has a request.'), { code: 'accessflow/duplicate-slot' });
     }
-    const update = { status: nextStatus, updatedAt: serverTimestamp() };
-    if (nextStatus === 'approved' || nextStatus === 'rejected') {
-      update.reviewedBy = user.uid;
-      update.reviewedAt = serverTimestamp();
-      if (nextStatus === 'rejected') update.rejectionReason = reason.trim();
-    } else if (nextStatus === 'checked_in') {
-      update.checkedInAt = serverTimestamp();
-    } else if (nextStatus === 'checked_out') {
-      update.checkedOutAt = serverTimestamp();
-    }
-    transaction.update(ref, update);
-  });
+    transaction.set(ref, {
+      schemaVersion: 2,
+      visitorId: uid,
+      ...fields,
+      scheduledAt: Timestamp.fromMillis(millis),
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      reviewedBy: null,
+      reviewedAt: null,
+      rejectionReason: '',
+      checkedInAt: null,
+      checkedOutAt: null,
+    });
+    transaction.set(slot, { visitId: ref.id });
+    recordAudit(transaction, ref, uid, null, 'pending', operationId);
+    return { reused: false };
+  }, { maxAttempts: 4 });
 }
 
 export function visitMetrics(visits, today) {
