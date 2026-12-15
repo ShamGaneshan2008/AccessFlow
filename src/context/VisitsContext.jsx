@@ -3,12 +3,14 @@ import { subscribeVisits } from '../services/visits';
 
 export const VisitsContext = createContext(null);
 
-export function VisitsProvider({ uid, role, children }) {
+export function VisitsProvider({ uid, role, enabled = true, children }) {
   const [state, setState] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const subscription = `${uid}:${role}:${attempt}`;
   useEffect(() => {
+    if (!enabled) return;
     let receivedServer = false;
+    let confirmedAt = null;
     const offlineTimer = setTimeout(() => {
       setState(previous => previous?.subscription === subscription ? previous : {
         subscription, visits: [], error: 'Waiting for Firestore. Check your connection and try refreshing the records.',
@@ -16,22 +18,26 @@ export function VisitsProvider({ uid, role, children }) {
     }, 12000);
     const stop = subscribeVisits(uid, role, (visits, fromCache) => {
       if (fromCache && !receivedServer) return;
-      if (!fromCache) receivedServer = true;
+      if (!fromCache) {
+        receivedServer = true;
+        confirmedAt = new Date();
+      }
       clearTimeout(offlineTimer);
-      setState({ subscription, visits, fromCache, error: '' });
+      setState({ subscription, visits, fromCache, confirmedAt, error: '' });
     }, () => {
       clearTimeout(offlineTimer);
       setState({ subscription, visits: [], error: 'Could not load visit records. Check your connection or access and try again.' });
     });
     return () => { clearTimeout(offlineTimer); stop(); };
-  }, [uid, role, subscription]);
-  const current = state?.subscription === subscription ? state : null;
+  }, [uid, role, subscription, enabled]);
+  const current = enabled && state?.subscription === subscription ? state : null;
   return (
     <VisitsContext.Provider value={{
       visits: current?.visits ?? [],
       loading: !current,
       error: current?.error,
       fromCache: current?.fromCache,
+      confirmedAt: current?.confirmedAt,
       retry: () => setAttempt(value => value + 1),
     }}>
       {children}
