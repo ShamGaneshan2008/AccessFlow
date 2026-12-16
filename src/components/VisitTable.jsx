@@ -30,6 +30,7 @@ function availableActions(visit, admin, now) {
 
 function VisitDialog({ selection, onClose, onSuccess }) {
   const { user } = useContext(AuthContext);
+  const { role, demo } = useOutletContext();
   const dialog = useRef(null);
   const dismissButton = useRef(null);
   const submission = useRef(null);
@@ -54,7 +55,7 @@ function VisitDialog({ selection, onClose, onSuccess }) {
     setBusy(true);
     setError('');
     try {
-      await changeVisitStatus(visit.id, status, user, reason, operationId);
+      await changeVisitStatus(visit, status, user, role, reason, operationId, demo);
       onSuccess(action.success);
     } catch (failure) {
       setError(visitErrorMessage(failure));
