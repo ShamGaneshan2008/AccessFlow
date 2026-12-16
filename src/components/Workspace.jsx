@@ -1,6 +1,6 @@
-import { Suspense, useContext, useEffect, useState } from 'react';
+import { Suspense, useContext, useEffect, useRef, useState } from 'react';
 import {
-  Bell, CalendarClock, ClipboardList, LayoutDashboard, LogOut, Plus, ScanQrCode, Settings, ShieldAlert, ShieldCheck, UserRound,
+  ArrowLeftRight, Bell, CalendarClock, ClipboardList, LayoutDashboard, LogOut, Plus, ScanQrCode, Settings, ShieldAlert, ShieldCheck, UserRound,
 } from 'lucide-react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
@@ -92,8 +92,32 @@ const adminNav = [
   { path: '/notifications', label: 'Notifications', icon: Bell },
 ];
 
+function WorkspaceSwitcher({ demo, accountRole, allowed, pending }) {
+  const dialog = useRef(null);
+  const close = () => dialog.current.close();
+  return <>
+    <button className="button secondary switch-workspace" type="button" aria-haspopup="dialog" onClick={() => dialog.current.showModal()}>
+      <ArrowLeftRight size={16} aria-hidden="true" />Switch workspace
+    </button>
+    <dialog ref={dialog} className="visit-dialog" aria-labelledby="workspace-switch-title">
+      <section className="insight-content">
+        <h2 id="workspace-switch-title">Switch workspace</h2>
+        {pending ? <p role="status">Checking demo access…</p> : allowed ? <>
+          <p>Both demo workspaces use the same demo visit records.</p>
+          <div className="action-buttons">
+            <Link className="button secondary" to="/demo/visitor" onClick={close}>Demo Visitor</Link>
+            <Link className="button primary" to="/demo/admin" onClick={close}>Demo Visitor Manager</Link>
+            {demo && <Link className="button secondary" to={`/${accountRole}`} onClick={close}>Return to workspace</Link>}
+          </div>
+        </> : <p>Ask the AccessFlow administrator to enable Demo Workspace access for your verified account.</p>}
+        <div className="dialog-actions"><button className="button secondary" type="button" onClick={close}>Close</button></div>
+      </section>
+    </dialog>
+  </>;
+}
+
 export function Workspace({ role, demo }) {
-  const { user, role: accountRole, profile, demoAllowed, logout } = useContext(AuthContext);
+  const { user, role: accountRole, profile, demoAllowed, demoPending, logout } = useContext(AuthContext);
   const { pathname, search } = useLocation();
   const [logoutError, setLogoutError] = useState('');
   const [signingOut, setSigningOut] = useState(false);
@@ -141,6 +165,7 @@ export function Workspace({ role, demo }) {
           <div className="topbar-brand"><Brand to={base} /></div>
           <span className="topbar-date"><CalendarClock size={17} aria-hidden="true" />{formatDashboardDate(now)} <span className="timezone-pill">IST</span></span>
           <div className="account">
+            <WorkspaceSwitcher demo={demo} accountRole={accountRole} allowed={demoAllowed} pending={demoPending} />
             <ThemeToggle />
             <span className="account-avatar" aria-hidden="true">{profile.displayName?.trim().charAt(0).toUpperCase() || 'A'}</span>
             <div className="account-label"><strong>{profile.displayName || 'Account'}</strong><span>{admin ? (demo ? 'Visitor Manager' : 'Administrator') : 'Visitor'}</span></div>
