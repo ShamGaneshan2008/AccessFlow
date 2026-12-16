@@ -327,6 +327,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .activity-list { list-style: none; padding: 0; margin: 0; }
 .activity-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; padding: 15px clamp(13px, 2vw, 21px); border-bottom: 1px solid var(--soft-border); font-size: .86rem; }
 .activity-list li:last-child { border-bottom: 0; }
+.manager-request-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .activity-list p, .activity-list time, .activity-message { color: var(--muted); line-height: 1.5; }
 .activity-list p { margin-top: 4px; overflow-wrap: anywhere; }
 .activity-list time { font-size: .78rem; }
