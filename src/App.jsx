@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { Guard, Workspace } from './components/Workspace';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -25,6 +25,12 @@ function workspaceRoutes(role, demo = false) {
       <Route index element={admin ? <AdminDashboard /> : <VisitorDashboard />} />
       {admin ? <>
         <Route path="visits" element={<ManageVisits />} />
+        {!demo && <>
+          <Route path="pending" element={<ManageVisits key="pending" queue="pending" />} />
+          <Route path="approved" element={<ManageVisits key="approved" queue="approved" />} />
+          <Route path="inside" element={<ManageVisits key="inside" queue="checked_in" />} />
+          <Route path="history" element={<ManageVisits key="history" queue="history" />} />
+        </>}
         <Route path="passes" element={<PassScanner />} />
         <Route path="insights" element={<Operations />} />
       </> : <>
@@ -45,8 +51,8 @@ export default function App() {
     {firebaseSetupError ? <SetupRequired message={firebaseSetupError} /> : <AuthProvider>
       <Routes>
         <Route index element={<Landing />} />
-        <Route path="login" element={<AuthPage key="login" />} />
-        <Route path="register" element={<AuthPage key="register" registration />} />
+        <Route path="login" element={<AuthPage />} />
+        <Route path="register" element={<Navigate to="/login?mode=register" replace />} />
         <Route path="forgot-password" element={<ForgotPassword />} />
         <Route path="verify-email" element={<VerifyEmail />} />
         <Route path="auth/action" element={<EmailAction />} />
