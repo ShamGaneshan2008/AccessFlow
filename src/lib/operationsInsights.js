@@ -3,10 +3,49 @@ import { approvalExpired } from './visitLifecycle.js';
 
 const minute = 60_000;
 const day = 1_440 * minute;
-const appointmentLength = visit => (visit.expectedMinutes ?? 30) * minute;
-export const expectedStay = visit => (visit.expectedMinutes ?? 120) * minute;
+const recordedMinutes = (visit, fallback) => Number.isInteger(visit.expectedMinutes)
+  && visit.expectedMinutes >= 15 && visit.expectedMinutes <= 480 ? visit.expectedMinutes : fallback;
+const appointmentLength = visit => recordedMinutes(visit, 30) * minute;
+export const expectedStay = visit => recordedMinutes(visit, 120) * minute;
 const mean = values => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-const hostKey = host => (host ?? '').trim().toLowerCase();
+const hostLabel = host => typeof host === 'string' ? host.trim() : '';
+const hostKey = host => hostLabel(host).toLowerCase();
+
+function hostConflicts(bookings) {
+  bookings.sort((a, b) => a.scheduled - b.scheduled);
+  const blocks = [];
+  const overlaps = [];
+  let covering = null;
+  for (const booking of bookings) {
+    const block = blocks.at(-1);
+    if (!block || booking.scheduled > block.end) {
+      blocks.push({ start: booking.scheduled, end: booking.end });
+    } else {
+      block.end = Math.max(block.end, booking.end);
+    }
+    if (covering && booking.scheduled < covering.end) {
+      overlaps.push({ first: covering.visit, second: booking.visit, block: blocks.length - 1 });
+    }
+    if (!covering || booking.end > covering.end) covering = booking;
+  }
+  // For each distinct duration, index the closest following gap that fits.
+  // All overlapping visits in one occupied block share the same candidate gaps.
+  const alternatives = new Map();
+  return overlaps.map(({ first, second, block }) => {
+    const duration = appointmentLength(second);
+    if (!alternatives.has(duration)) {
+      const nextStarts = new Array(blocks.length);
+      let start = blocks.at(-1).end;
+      for (let index = blocks.length - 1; index >= 0; index--) {
+        const next = blocks[index + 1];
+        if (next && next.start - blocks[index].end >= duration) start = blocks[index].end;
+        nextStarts[index] = start;
+      }
+      alternatives.set(duration, nextStarts);
+    }
+    return { first, second, alternative: new Date(alternatives.get(duration)[block]) };
+  });
+}
 
 export function scheduleInsights(visits, now) {
   const current = now.getTime();
@@ -35,21 +74,7 @@ export function scheduleInsights(visits, now) {
   }
 
   for (const bookings of byHost.values()) {
-    bookings.sort((a, b) => a.scheduled - b.scheduled);
-    let covering = bookings[0];
-    for (let index = 1; index < bookings.length; index++) {
-      const next = bookings[index];
-      if (next.scheduled < covering.end) {
-        let available = Math.max(covering.end, next.end);
-        const duration = appointmentLength(next.visit);
-        for (const booking of bookings.slice(index + 1)) {
-          if (available + duration <= booking.scheduled) break;
-          available = Math.max(available, booking.end);
-        }
-        conflicts.push({ first: covering.visit, second: next.visit, alternative: new Date(available) });
-      }
-      if (next.end > covering.end) covering = next;
-    }
+    for (const conflict of hostConflicts(bookings)) conflicts.push(conflict);
   }
   return { conflicts, duplicates, overdue, pending };
 }
@@ -96,7 +121,7 @@ export function visitorAnalytics(visits, now) {
     const department = departments.get(key) ?? { label: visit.host?.trim() || 'Unspecified', arrivals: 0 };
     department.arrivals++;
     departments.set(key, department);
-    if (departed && departed >= arrived) durations.push((departed - arrived) / minute);
+    if (departed && departed >= arrived && departed <= now) durations.push((departed - arrived) / minute);
   }
   const completedDays = days.slice(0, -1);
   const holdoutStart = completedDays.length - 7;
