@@ -54,6 +54,47 @@ service cloud.firestore {
         && request.resource.data.readAt == request.time;
     }
 
+    match /{area}/{uid}/notificationAlerts/{id} {
+      allow get, list: if alertAccount(area, uid);
+      allow create: if alertAccount(area, uid) && validAlert(area, uid, id, request.resource.data);
+    }
+
+    function alertAccount(area, uid) {
+      return (area == 'users' && isSelf(uid) && (hasRole('visitor') || hasRole('admin')))
+        || (area == 'demoWorkspaces' && demoMember(uid));
+    }
+
+    function validAlert(area, uid, id, alert) {
+      let visits = area == 'users' ? 'visits' : 'demoVisits';
+      let visit = get(visitPath(visits, alert.visitId)).data;
+      let manager = area == 'demoWorkspaces' || hasRole('admin');
+      return alert.keys().hasOnly(['visitId', 'relatedId', 'type', 'recordedAt'])
+        && alert.visitId.matches('[A-Za-z0-9_-]{1,100}')
+        && id == alert.visitId + '_' + alert.type
+        && alert.recordedAt == request.time
+        && (area == 'demoWorkspaces' ? visit.visitorId == uid : (manager || visit.visitorId == uid))
+        && (alert.type == 'conflict'
+          ? manager && validConflict(visits, visit, alert)
+          : alert.relatedId == null && (
+              (alert.type == 'upcoming' && visit.visitorId == uid && visit.status == 'approved'
+                && visit.scheduledAt >= request.time && visit.scheduledAt <= request.time + duration.value(24, 'h'))
+              || (alert.type == 'overdue' && manager && visit.status == 'checked_in'
+                && request.time >= visit.checkedInAt + duration.value(visit.get('expectedMinutes', 120), 'm'))
+              || (alert.type == 'review_overdue' && manager && visit.status == 'pending'
+                && (request.time >= visit.scheduledAt || request.time >= visit.createdAt + duration.value(24, 'h')))
+          ));
+    }
+
+    function validConflict(visits, visit, alert) {
+      let earlier = get(visitPath(visits, alert.relatedId)).data;
+      return alert.relatedId.matches('[A-Za-z0-9_-]{1,100}') && alert.relatedId != alert.visitId
+        && (visits == 'visits' || earlier.visitorId == visit.visitorId)
+        && earlier.status in ['pending', 'approved'] && visit.status in ['pending', 'approved']
+        && earlier.host.trim().lower() == visit.host.trim().lower()
+        && earlier.scheduledAt >= request.time && earlier.scheduledAt <= visit.scheduledAt
+        && visit.scheduledAt < earlier.scheduledAt + duration.value(earlier.get('expectedMinutes', 30), 'm');
+    }
+
     match /users/{uid} {
       // Administrator provisioning is a trusted Firebase console operation.
       // No dashboard reads other users' profiles; names are on the visit.
@@ -125,7 +166,9 @@ service cloud.firestore {
           'reviewedBy', 'reviewedAt', 'rejectionReason', 'checkedInAt', 'checkedOutAt', 'schemaVersion'
         ];
         return visit.keys().hasAll(fields)
-          && visit.keys().hasOnly(fields)
+          && visit.keys().hasOnly(fields.concat(['expectedMinutes']))
+          && (!('expectedMinutes' in visit)
+            || (visit.expectedMinutes is int && visit.expectedMinutes >= 15 && visit.expectedMinutes <= 480))
           && visit.visitorId == request.auth.uid
           && visit.schemaVersion is int && visit.schemaVersion == 2
           && requiredText(visit.visitorName, 100)
@@ -195,7 +238,7 @@ service cloud.firestore {
         allow get: if (visits == 'visits' && hasRole('admin'))
           || canReadVisit(get(visitPath(visits, visitId)).data.visitorId);
         allow list: if (visits == 'visits' && hasRole('admin'))
-          || (visits == 'demoVisits' && demoMember(get(visitPath(visits, visitId)).data.visitorId));
+          || canReadVisit(get(visitPath(visits, visitId)).data.visitorId);
         allow create: if signedIn() && validAudit(request.resource.data);
 
         function validAudit(event) {
