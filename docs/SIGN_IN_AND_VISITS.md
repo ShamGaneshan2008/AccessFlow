@@ -9,6 +9,8 @@ Open [Choose a portal](https://acessflow-7474b.web.app/login) in two separate br
 5. **Record arrival and departure.** An accepted visit becomes **Approved** in the visitor's open window, where the visitor can select **View pass**. As manager, open **Approved visits** and select **Check In**. Open **Visitors currently inside** and select **Check Out** when the visitor leaves.
 6. **Verify the result.** The visitor sees **Checked out** in **My visits**. As manager, open **Visit history** to see the arrival and departure times, then **Analytics** to check **Completed today**.
 
+To onboard another manager, use [Request Manager Access](https://acessflow-7474b.web.app/manager/access) and review it from the manager dashboard. The [manager approval walkthrough](MANAGER_APPROVAL.md) covers the full process.
+
 Use **Sign out** to change accounts within a browser profile. The sidebar and the account menu display your role.
 
 ## Screenshots from the running app
