@@ -1,6 +1,6 @@
 import { collection, getDocsFromServer, limit, orderBy, query, startAfter, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { visitCollection } from './visits';
+import { visitCollection } from '../lib/visitLifecycle';
 
 export const archivePageSize = 25;
 
