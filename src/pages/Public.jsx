@@ -2,7 +2,7 @@ import { useContext, useState } from 'react';
 import {
   ArrowRight, CalendarPlus, CheckCheck, CircleAlert, ClipboardList, DoorOpen, KeyRound, ShieldCheck, Users,
 } from 'lucide-react';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { authenticationMessage } from '../lib/errors';
 import { AuthContext } from '../context/AuthContext';
 import { Feedback, Loading, PublicFooter, PublicHeader } from '../components/Common';
@@ -70,7 +70,13 @@ export function Landing() {
   </>;
 }
 
-export function AuthPage({ registration = false }) {
+export function AuthPage() {
+  const [params] = useSearchParams();
+  const registration = params.get('mode') === 'register';
+  return <AuthForm key={String(registration)} registration={registration} />;
+}
+
+function AuthForm({ registration }) {
   const { user, verified, role, loading, error: sessionError, login, loginWithGoogle, register } = useContext(AuthContext);
   const { state } = useLocation();
   const [fields, setFields] = useState({ displayName: '', email: '', password: '', confirmPassword: '' });
@@ -78,6 +84,7 @@ export function AuthPage({ registration = false }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const Icon = registration ? Users : KeyRound;
+  const otherMode = registration ? '/login' : '/login?mode=register';
   if (loading && !busy) return <><PublicHeader /><main id="main"><Loading>Checking your session…</Loading></main></>;
   if (!loading && user) return <Navigate replace to={!verified ? '/verify-email' : role ? dashboardPath(role) : '/visitor'} />;
   function update(event) {
@@ -114,21 +121,21 @@ export function AuthPage({ registration = false }) {
   }
   return <>
     <PublicHeader>
-      <Link to={registration ? '/login' : '/register'} className="button secondary">
+      <Link to={otherMode} className="button secondary">
         {registration ? 'Sign in' : 'Create account'}
       </Link>
     </PublicHeader>
     <main className="auth-main auth-entry" id="main">
       <aside className="auth-sidebar">
         <div className="tile-icon"><ShieldCheck size={24} aria-hidden="true" /></div>
-        <h2>{registration ? 'Your visits, in one place' : 'Access your workspace'}</h2>
-        <p>{registration ? 'Request a visit, follow its status, and show your pass at reception.' : 'Visitors can manage requests and passes. Security teams sign in to review arrivals and departures.'}</p>
+        <h2>{registration ? 'Plan a visit' : 'Sign in with your account'}</h2>
+        <p>{registration ? 'Request a visit, follow its status, and show your pass at reception.' : 'Visitors and Visitor Managers sign in here. AccessFlow opens the right dashboard for your account.'}</p>
       </aside>
       <div className="auth-card">
         <div className="tile-icon"><Icon size={23} aria-hidden="true" /></div>
-        <p className="eyebrow">{registration ? 'VISITOR REGISTRATION' : 'VISITOR & SECURITY ACCESS'}</p>
+        <p className="eyebrow">{registration ? 'VISITOR REGISTRATION' : 'VISITOR & VISITOR MANAGER ACCESS'}</p>
         <h1>{registration ? 'Create a visitor account' : 'Welcome back'}</h1>
-        <p className="auth-description">{registration ? 'Set up your account to request and track your visits.' : 'Sign in to your AccessFlow workspace.'}</p>
+        <p className="auth-description">{registration ? 'Create an account to request and track visits.' : 'Continue with Google or enter your AccessFlow email and password.'}</p>
         {(error || sessionError) && <Feedback>{error || sessionError}</Feedback>}
         {!registration && state?.action === 'reset' && <Feedback kind="success">Password updated. Sign in with your new AccessFlow password.</Feedback>}
         {!registration && state?.action === 'verified' && <Feedback kind="success">Email verified. Sign in to open your workspace.</Feedback>}
@@ -150,7 +157,7 @@ export function AuthPage({ registration = false }) {
         </form>
         <p className="auth-switch">
           {registration ? 'Already registered?' : 'New to AccessFlow?'}{' '}
-          <Link to={registration ? '/login' : '/register'}>{registration ? 'Sign in' : 'Create a visitor account'}</Link>
+          <Link to={otherMode}>{registration ? 'Sign in' : 'Create a visitor account'}</Link>
         </p>
       </div>
     </main>
