@@ -205,12 +205,29 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
   await stage('signed-out deep link, registration and role redirect', async () => {
     await visitor.goto(base)
     await visitor.getByRole('heading', { name: /Make every visit/ }).waitFor()
+    await visitor.emulateMedia({ colorScheme: 'dark' })
+    await visitor.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+    await visitor.emulateMedia({ colorScheme: 'light' })
+    await visitor.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+    await button(visitor, 'Dark mode').click()
+    await visitor.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark')
+    await visitor.reload()
+    assert.equal(await button(visitor, 'Dark mode').getAttribute('aria-pressed'), 'true')
+    assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
+    await visitor.emulateMedia({ reducedMotion: 'reduce' })
+    await button(visitor, 'Dark mode').click()
+    await visitor.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+    await visitor.emulateMedia({ reducedMotion: 'no-preference' })
     await capture(visitor, 'landing')
     await visitor.goto(base + '/visitor')
     await visitor.waitForURL('**/login')
     await register(visitor, 'Taylor Demo', visitorEmail)
     await visitor.goto(base + '/admin')
     await visitor.waitForURL('**/visitor')
+    await button(visitor, 'Dark mode').click()
+    await visitor.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark')
+    await button(visitor, 'Dark mode').click()
+    await visitor.waitForFunction(() => document.documentElement.dataset.theme === 'light')
     assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
     await capture(visitor, 'visitor-dashboard')
   })
@@ -333,10 +350,15 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     const mine = row(visitor, allowed)
     const pass = visitor.getByRole('dialog', { name: 'Visitor pass' })
     const traffic = adminDashboard.getByRole('list', { name: 'Daily visitor traffic' })
+    await button(mine, 'Cancel request').click()
+    const cancellation = visitor.getByRole('dialog', { name: 'Cancel this request?' })
     for (const [action, statusText] of [['Approve', 'Approved'], ['Check in', 'Checked in'], ['Check out', 'Checked out']]) {
       await confirm(admin, record, action)
       await status(record, statusText)
       if (statusText === 'Approved') {
+        await button(cancellation, 'Cancel request').click()
+        await cancellation.getByRole('alert').getByText(/This visit has already changed/).waitFor()
+        await button(cancellation, 'Keep unchanged').click()
         await status(mine, statusText)
         await button(mine, 'View pass').click()
         await pass.getByText('Taylor Demo', { exact: true }).waitFor()
@@ -575,6 +597,67 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await button(page, 'Confirm email').click()
       await page.getByRole('heading', { name: 'Welcome, Delivery' }).waitFor()
     } finally { await context.close() }
+  })
+
+  await stage('registration without mailbox verification cannot open any workspace', async () => {
+    const context = await browser.newContext()
+    try {
+      const page = await context.newPage()
+      await page.goto(base + '/register')
+      await labels(page, 'Full name').fill('Unverified Visitor')
+      await labels(page, 'Email address').fill(`unverified-${id}@accessflow.invalid`)
+      await page.locator('input[name=password]').fill(pw)
+      await page.locator('input[name=confirmPassword]').fill(pw)
+      await button(page, 'Create account').click()
+      await page.waitForURL('**/verify-email')
+      await button(page, 'Check verification').click()
+      await page.getByText(/Verification is still pending/).waitFor()
+      for (const path of ['/visitor', '/visitor/new', '/admin/visits', '/demo/admin/visits']) {
+        await page.goto(base + path)
+        await page.waitForURL('**/verify-email')
+        await page.getByRole('heading', { name: 'Verify your email' }).waitFor()
+      }
+    } finally { await context.close() }
+  })
+
+  await stage('one authorized visitor switches demo roles without changing production permissions', async () => {
+    await visitor.goto(base + '/demo/admin/visits')
+    await visitor.waitForURL('**/visitor')
+    const authResult = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: visitorEmail, password: pw, returnSecureToken: true }),
+    })
+    assert.equal(authResult.ok, true)
+    const { localId } = await authResult.json()
+    const grant = await fetch(`http://127.0.0.1:8080/v1/projects/demo-accessflow/databases/(default)/documents/demoWorkspaces/${encodeURIComponent(localId)}`, {
+      method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { enabled: { booleanValue: true } } }),
+    })
+    assert.equal(grant.ok, true)
+    await visitor.getByRole('link', { name: 'Open Demo Workspace' }).click()
+    await visitor.getByRole('link', { name: 'New request', exact: true }).click()
+    await labels(visitor, 'Host or department').fill('Demo Reception')
+    const purpose = 'Demo campus visit'
+    await labels(visitor, 'Purpose').fill(purpose)
+    await labels(visitor, 'Requested date and time').fill(futureIst())
+    await button(visitor, 'Submit request').click()
+    await status(row(visitor, purpose), 'Pending')
+    await visitor.getByRole('link', { name: 'Demo Visitor Manager', exact: true }).click()
+    await visitor.getByRole('link', { name: 'Visitor management', exact: true }).click()
+    for (const [action, expected] of [['Approve', 'Approved'], ['Check in', 'Checked in'], ['Check out', 'Checked out']]) {
+      await confirm(visitor, row(visitor, purpose), action)
+      await status(row(visitor, purpose), expected)
+    }
+    await visitor.getByRole('link', { name: 'Demo Visitor', exact: true }).click()
+    await visitor.getByRole('link', { name: 'My visits', exact: true }).click()
+    await status(row(visitor, purpose), 'Checked out')
+    assert.equal(await row(visitor, allowed).count(), 0)
+    await visitor.getByRole('link', { name: 'Exit Demo Workspace' }).click()
+    await visitor.getByRole('link', { name: 'My visits', exact: true }).click()
+    await status(row(visitor, allowed), 'Checked out')
+    assert.equal(await row(visitor, purpose).count(), 0)
+    await visitor.goto(base + '/admin/visits')
+    await visitor.waitForURL('**/visitor')
   })
 
   await stage('IST picker refreshes its default and preserves deliberately selected times', async () => {
