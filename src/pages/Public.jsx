@@ -99,10 +99,10 @@ export function PortalSelection() {
 export function AuthPage({ manager = false }) {
   const [params] = useSearchParams();
   const registration = !manager && params.get('mode') === 'register';
-  return <AuthForm key={String(registration)} registration={registration} manager={manager} />;
+  return <AuthForm key={String(registration)} registration={registration} manager={manager} requesting={manager && params.get('request') === '1'} />;
 }
 
-function AuthForm({ registration, manager }) {
+function AuthForm({ registration, manager, requesting }) {
   const { user, verified, role, loading, error: sessionError, login, loginWithGoogle, register } = useContext(AuthContext);
   const { state } = useLocation();
   const [fields, setFields] = useState({ displayName: '', email: '', password: '', confirmPassword: '' });
@@ -114,6 +114,7 @@ function AuthForm({ registration, manager }) {
   if (loading && !busy) return <><PublicHeader /><main id="main"><Loading>Checking your session…</Loading></main></>;
   if (!loading && user) {
     if (!verified) return <Navigate replace to={portalVerification(manager)} />;
+    if (requesting) return <Navigate replace to="/manager/access" />;
     if (role === (manager ? 'admin' : 'visitor')) return <Navigate replace to={dashboardPath(role)} />;
     if (!manager && !role) return <Navigate replace to="/visitor" />;
     return <PortalAccess manager={manager} role={role} error={sessionError} />;
@@ -186,6 +187,7 @@ function AuthForm({ registration, manager }) {
           {registration ? 'Already registered?' : 'New to AccessFlow?'}{' '}
           <Link to={otherMode}>{registration ? 'Sign in' : 'Create a visitor account'}</Link>
         </p>}
+        {manager && !requesting && <p className="auth-switch"><Link to="/manager/access">Request Manager Access</Link></p>}
       </div>
     </main>
   </>;
@@ -214,6 +216,7 @@ function PortalAccess({ manager, role, error }) {
       <div className="state-actions">
         {error ? <button className="button primary" type="button" onClick={retryProfile}>Try again</button>
           : <Link className="button primary" to={portalLogin(role === 'admin')}>{role === 'admin' ? 'Visitor Manager Login' : 'Visitor Login'}</Link>}
+        {manager && !error && role === 'visitor' && <Link className="button secondary" to="/manager/access">Request Manager Access</Link>}
         <button className="button secondary" type="button" onClick={signOut} disabled={signingOut}>Sign out</button>
       </div>
     </section></main>
