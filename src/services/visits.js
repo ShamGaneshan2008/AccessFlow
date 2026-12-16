@@ -44,7 +44,8 @@ export function createVisit(uid, values, demo) {
     const reservation = await transaction.get(slot);
     if (reservation.exists()) {
       const previous = await transaction.get(doc(visits, reservation.get('visitId')));
-      if (previous.exists() && Object.entries(fields).every(([field, value]) => previous.get(field) === value)) {
+      if (previous.exists() && Object.entries(fields).every(([field, value]) =>
+        (previous.get(field) ?? (field === 'expectedMinutes' ? 30 : undefined)) === value)) {
         return { reused: true };
       }
       throw Object.assign(new Error('This minute already has a request.'), { code: 'accessflow/duplicate-slot' });
