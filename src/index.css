@@ -354,6 +354,13 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .visitor-pass header { padding: 19px 22px; border-bottom: 1px solid var(--border); background: var(--blue-back); }
 .visitor-pass header p { color: var(--blue-text); font-weight: 700; }
 .pass-details { padding: 18px 22px; }
+.pass-qr { display: block; margin: 12px auto; border-radius: 8px; }
+.pass-camera { display: block; width: min(100%, 420px); border-radius: 10px; background: var(--surface-raised); }
+.journey-dialog { width: min(calc(100vw - 26px), 520px); }
+.journey-list { list-style: none; margin: 0 0 0 5px; padding: 0; }
+.journey-list li { position: relative; display: grid; gap: 4px; border-inline-start: 2px solid var(--blue-border); padding: 0 0 15px 17px; }
+.journey-list li::before { content: ''; position: absolute; inset: 5px auto auto -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--blue-text); }
+.journey-list time, .journey-list span { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
 .pass-details dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 16px 0; }
 .pass-details dt { color: var(--muted); font-size: .78rem; }
 .pass-details dd { margin: 3px 0 0; overflow-wrap: anywhere; font-weight: 650; }
