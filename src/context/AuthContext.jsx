@@ -48,7 +48,7 @@ export function AuthProvider({ children }) {
     const unavailable = () => setDemoGrant({ uid, enabled: false });
     const timer = setTimeout(unavailable, 12000);
     const stop = onSnapshot(doc(db, 'demoWorkspaces', uid), { includeMetadataChanges: true }, snapshot => {
-      if (snapshot.metadata.fromCache) return;
+      if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
       clearTimeout(timer);
       setDemoGrant({ uid, enabled: snapshot.get('enabled') === true });
     }, () => {
@@ -66,7 +66,7 @@ export function AuthProvider({ children }) {
       error: 'Could not confirm your AccessFlow profile. Check your connection and try again.',
     }), 12000);
     const unsubscribe = onSnapshot(doc(db, 'users', uid), { includeMetadataChanges: true }, snapshot => {
-      if (snapshot.metadata.fromCache) return;
+      if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
       clearTimeout(timer);
       const profile = snapshot.data();
       const name = user.displayName?.trim() || (user.providerData.some(provider => provider.providerId === 'google.com') ? 'Visitor' : '');
