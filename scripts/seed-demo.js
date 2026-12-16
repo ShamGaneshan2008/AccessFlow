@@ -1,9 +1,12 @@
 // Fixture provisioning only; cannot write to a production project.
 import { pathToFileURL } from 'node:url'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 
 const authHost = 'http://127.0.0.1:9099'
 const project = 'demo-accessflow'
+const documentRoot = `projects/${project}/databases/(default)/documents`
+const firestoreHost = 'http://127.0.0.1:8080/v1'
+const ownerHeaders = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }
 
 async function json(response) {
   const body = await response.json()
@@ -51,11 +54,59 @@ export async function provisionDemoAdmin(
   return { email, password }
 }
 
+function fixtureDocument(path, data) {
+  const fields = Object.fromEntries(Object.entries(data).map(([key, value]) => {
+    if (value instanceof Date) return [key, { timestampValue: value.toISOString() }]
+    if (value === null) return [key, { nullValue: null }]
+    if (typeof value === 'number') return [key, { integerValue: String(value) }]
+    return [key, { stringValue: value }]
+  }))
+  return { update: { name: `${documentRoot}/${path}`, fields } }
+}
+
+async function provisionSampleVisits() {
+  const email = 'visitor@accessflow.example'
+  const password = randomBytes(18).toString('base64url')
+  const { localId, idToken } = await authPost('signUp', { email, password, returnSecureToken: true })
+  await verifyDemoAccount(email, idToken)
+  const createdAt = new Date()
+  const writes = [fixtureDocument(`users/${localId}`, {
+    displayName: 'Demo Visitor', email, role: 'visitor', createdAt,
+  })]
+  const samples = [
+    ['Asha Demo', 'Reception', 'Campus tour'],
+    ['Ravi Demo', 'Facilities', 'Equipment walkthrough'],
+    ['Meera Demo', 'Admissions', 'Application review'],
+  ]
+  for (const [index, [visitorName, host, purpose]] of samples.entries()) {
+    const id = randomUUID()
+    const scheduledAt = new Date((Math.floor(createdAt.getTime() / 60_000) + 60 * (index + 1)) * 60_000)
+    writes.push(
+      fixtureDocument(`visits/${id}`, {
+        schemaVersion: 2, visitorId: localId, visitorName, host, purpose, scheduledAt, expectedMinutes: 30,
+        organisation: '', contactNumber: '', status: 'pending', createdAt, updatedAt: createdAt,
+        reviewedAt: null, reviewedBy: null, rejectionReason: '', checkedInAt: null, checkedOutAt: null,
+      }),
+      fixtureDocument(`visitSlots/${localId}/minutes/${scheduledAt.getTime()}`, { visitId: id }),
+      fixtureDocument(`visits/${id}/audit/pending`, {
+        actorId: localId, visitId: id, status: 'pending', previousStatus: null, occurredAt: createdAt, operationId: randomUUID(),
+      }),
+    )
+  }
+  await json(await fetch(`${firestoreHost}/${documentRoot}:commit`, {
+    method: 'POST', headers: ownerHeaders, body: JSON.stringify({ writes }),
+  }))
+  return { email, password }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const admin = await provisionDemoAdmin()
+    const visitor = await provisionSampleVisits()
     console.log('Local emulator only. Use these credentials to sign in until the emulators stop:')
-    console.log(`Email: ${admin.email}\nPassword: ${admin.password}`)
+    console.log(`Visitor Manager: ${admin.email}\nPassword: ${admin.password}`)
+    console.log(`Visitor: ${visitor.email}\nPassword: ${visitor.password}`)
+    console.log('Three fictional requests are ready in Pending requests.')
   } catch (error) {
     console.error(`Could not provision the local demo administrator: ${error.message}`)
     console.error('Start the Auth and Firestore emulators first. Restart them if this demo account already exists.')
