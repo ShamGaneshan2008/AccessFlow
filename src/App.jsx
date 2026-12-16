@@ -3,7 +3,6 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { Guard, Workspace } from './components/Workspace';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { AdminDashboard, ManageVisits, NewVisit, VisitHistory, VisitorDashboard } from './pages/Dashboards';
 import { AuthPage, Landing, MissingPage, SetupRequired } from './pages/Public';
 import { firebaseSetupError, usingEmulators } from './lib/firebase';
 import { Settings } from './pages/Settings';
@@ -13,6 +12,11 @@ const Notifications = lazy(() => import('./pages/Notifications'));
 const Operations = lazy(() => import('./pages/Operations'));
 const VisitArchive = lazy(() => import('./pages/VisitArchive'));
 const PassScanner = lazy(() => import('./pages/PassScanner'));
+const AdminDashboard = lazy(() => import('./pages/Dashboards').then(module => ({ default: module.AdminDashboard })));
+const ManageVisits = lazy(() => import('./pages/Dashboards').then(module => ({ default: module.ManageVisits })));
+const NewVisit = lazy(() => import('./pages/Dashboards').then(module => ({ default: module.NewVisit })));
+const VisitHistory = lazy(() => import('./pages/Dashboards').then(module => ({ default: module.VisitHistory })));
+const VisitorDashboard = lazy(() => import('./pages/Dashboards').then(module => ({ default: module.VisitorDashboard })));
 
 function workspaceRoutes(role, demo = false) {
   const admin = role === 'admin';
