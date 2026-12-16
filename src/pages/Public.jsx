@@ -195,6 +195,9 @@ function PortalAccess({ manager, role, error }) {
   const { logout, retryProfile } = useContext(AuthContext);
   const [signOutError, setSignOutError] = useState('');
   const [signingOut, setSigningOut] = useState(false);
+  const managerMessage = role === 'visitor'
+    ? 'This account has Visitor access. Ask your organization’s AccessFlow administrator to approve it for Visitor Manager access, or sign out to use a different account.'
+    : 'This account does not have Visitor Manager access. Finish setting up your verified Visitor account or sign out to use a different account.';
   async function signOut() {
     setSignOutError('');
     setSigningOut(true);
@@ -206,7 +209,7 @@ function PortalAccess({ manager, role, error }) {
     <main id="main" className="center-main"><section className="state-panel">
       <div className="tile-icon"><ShieldCheck size={23} aria-hidden="true" /></div>
       <h1>{error ? 'Could not check access' : manager ? 'Visitor Manager access denied' : 'Use the Visitor Manager portal'}</h1>
-      <p>{error || (manager ? 'This account does not have Visitor Manager permissions. Sign out to try another account.' : 'Your account is a Visitor Manager account.')}</p>
+      <p>{error || (manager ? managerMessage : 'Your account is a Visitor Manager account.')}</p>
       {signOutError && <Feedback>{signOutError}</Feedback>}
       <div className="state-actions">
         {error ? <button className="button primary" type="button" onClick={retryProfile}>Try again</button>
