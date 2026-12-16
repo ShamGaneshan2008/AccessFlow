@@ -125,8 +125,10 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     throw new Error(`The Auth Emulator did not create an ${event} action`)
   }
 
-  function actionLink(mode, code) {
-    return `${base}/auth/action?${new URLSearchParams({ mode, oobCode: code })}`
+  function actionLink(mode, code, continuation) {
+    const params = new URLSearchParams({ mode, oobCode: code })
+    if (continuation) params.set('continueUrl', new URL(continuation, base).href)
+    return `${base}/auth/action?${params}`
   }
 
   async function googlePopup(page, label) {
@@ -219,8 +221,15 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await visitor.waitForFunction(() => document.documentElement.dataset.theme === 'light')
     await visitor.emulateMedia({ reducedMotion: 'no-preference' })
     await capture(visitor, 'landing')
+    await visitor.goto(base + '/login')
+    await visitor.getByRole('heading', { name: 'Sign in to AccessFlow' }).waitFor()
+    await capture(visitor, 'portal-selection')
+    await visitor.getByRole('link', { name: 'Visitor Login', exact: true }).click()
+    await visitor.waitForURL('**/visitor/login')
+    await visitor.getByRole('heading', { name: 'Visitor Login' }).waitFor()
+    await capture(visitor, 'visitor-login')
     await visitor.goto(base + '/visitor')
-    await visitor.waitForURL('**/login')
+    await visitor.waitForURL('**/visitor/login')
     await register(visitor, 'Taylor Demo', visitorEmail)
     await visitor.goto(base + '/admin')
     await visitor.waitForURL('**/visitor')
@@ -230,6 +239,25 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await visitor.waitForFunction(() => document.documentElement.dataset.theme === 'light')
     assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
     await capture(visitor, 'visitor-dashboard')
+  })
+
+  await stage('manager portal rejects a verified visitor and exposes no registration form', async () => {
+    await outsider.goto(base + '/login')
+    await outsider.getByRole('link', { name: 'Visitor Manager Login', exact: true }).click()
+    await outsider.getByRole('heading', { name: 'Visitor Manager Login' }).waitFor()
+    await outsider.goto(base + '/manager/login?mode=register')
+    await labels(outsider, 'Email address').waitFor()
+    assert.equal(await outsider.getByRole('button', { name: 'Create account' }).count(), 0)
+    assert.equal(await outsider.locator('input[name=displayName]').count(), 0)
+    await labels(outsider, 'Email address').fill(visitorEmail)
+    await outsider.locator('input[name=password]').fill(pw)
+    await button(outsider, 'Sign in').click()
+    await outsider.getByRole('heading', { name: 'Visitor Manager access denied' }).waitFor()
+    await capture(outsider, 'manager-denied')
+    await outsider.getByRole('link', { name: 'Visitor Login' }).click()
+    await outsider.waitForURL('**/visitor')
+    await button(outsider, 'Sign out').click()
+    await outsider.waitForURL('**/visitor/login')
   })
 
   await stage('IST picker defaults to the next future minute and blocks past dates and times', async () => {
@@ -284,7 +312,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await verifyDemoAccount(email, (await response.json()).idToken)
       const page = await recoveryContext.newPage()
       page.on('pageerror', error => pageErrors.push(error.message))
-      await page.goto(base + '/login')
+      await page.goto(base + '/visitor/login')
       await labels(page, 'Email address').fill(email)
       await page.locator('input[name=password]').fill(pw)
       await button(page, 'Sign in').click()
@@ -303,9 +331,10 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
   })
 
   await stage('admin signs in and sees a visitor request live', async () => {
-    await admin.goto(base + '/login')
+    await admin.goto(base + '/admin/pending')
+    await admin.waitForURL('**/manager/login')
     await labels(admin, 'Email address').waitFor()
-    await capture(admin, 'auth-login')
+    await capture(admin, 'manager-login')
     await labels(admin, 'Email address').fill(adminCredentials.email)
     await admin.locator('input[name=password]').fill(adminCredentials.password)
     await admin.getByRole('checkbox', { name: 'Remember me' }).check()
@@ -342,7 +371,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     assert.equal(exported.trim().split('\r\n').length, 2, 'Export contains the header and only the filtered request')
     await button(admin, 'Clear filters').first().click()
     await adminDashboard.getByRole('link', { name: 'View pending requests' }).click()
-    await adminDashboard.getByRole('heading', { name: 'Pending requests' }).waitFor()
+    await adminDashboard.getByRole('heading', { name: 'Pending visit requests' }).waitFor()
     await adminDashboard.getByLabel('Pending request count').getByText('1').waitFor()
     await button(row(adminDashboard, allowed), 'Accept visit').waitFor()
     await button(row(adminDashboard, allowed), 'Decline visit').waitFor()
@@ -364,8 +393,8 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     const cancellation = visitor.getByRole('dialog', { name: 'Cancel this request?' })
     for (const [action, statusText, nextPage] of [
       ['Accept visit', 'Approved', 'Approved visits'],
-      ['Check in', 'Checked in', 'Visitors currently inside'],
-      ['Check out', 'Checked out', 'Visit history'],
+      ['Check In', 'Checked in', 'Visitors currently inside'],
+      ['Check Out', 'Checked out', 'Visit history'],
     ]) {
       await confirm(admin, record, action)
       await admin.getByRole('link', { name: nextPage, exact: true }).click()
@@ -568,7 +597,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     try {
       const google = await googleContext.newPage()
       const demoEmail = `google-${id}@accessflow.example`
-      await google.goto(base + '/login')
+      await google.goto(base + '/visitor/login')
       const cancelled = await googlePopup(google, 'Continue with Google')
       await cancelled.close()
       await google.getByText(/Google sign-in was cancelled/).waitFor()
@@ -597,6 +626,21 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await googleContext.close()
       await visitorContext.unroute(preventExternal)
     }
+  })
+
+  await stage('manager Google sign-in preserves the verified UID and manager dashboard', async () => {
+    await admin.goto(base + '/admin/settings')
+    await button(admin, 'Connect Google').click()
+    await labels(admin, '^Current password$').fill(adminCredentials.password)
+    await addGoogleAccount(await googlePopup(admin, 'Verify and connect Google'), adminCredentials.email, 'Manager Demo')
+    await admin.getByText('Google is connected to this AccessFlow account.').waitFor()
+    await button(admin, 'Sign out').click()
+    await admin.waitForURL('**/manager/login')
+    await admin.getByRole('checkbox', { name: 'Remember me' }).check()
+    const returning = await googlePopup(admin, 'Continue with Google')
+    await returning.getByText(adminCredentials.email, { exact: true }).click()
+    await admin.waitForURL('**/admin')
+    await admin.getByLabel('Visitor Manager account menu').waitFor()
   })
   await stage('registration explains failed email delivery and resend recovers the same account', async () => {
     const context = await browser.newContext()
@@ -635,11 +679,16 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await page.waitForURL('**/verify-email')
       await button(page, 'Check verification').click()
       await page.getByText(/Verification is still pending/).waitFor()
-      for (const path of ['/visitor', '/visitor/new', '/admin/visits', '/demo/admin/visits']) {
+      for (const path of ['/visitor', '/visitor/new', '/admin/visits', '/demo/admin/visits', '/manager/login']) {
         await page.goto(base + path)
-        await page.waitForURL('**/verify-email')
+        await page.waitForURL(url => url.pathname === '/verify-email')
         await page.getByRole('heading', { name: 'Verify your email' }).waitFor()
       }
+      const code = await getCode(`unverified-${id}@accessflow.invalid`, 'VERIFY_EMAIL')
+      await page.goto(actionLink('verifyEmail', code, '/verify-email?portal=manager'))
+      await button(page, 'Confirm email').click()
+      await page.waitForURL('**/manager/login')
+      await page.getByRole('heading', { name: 'Visitor Manager access denied' }).waitFor()
     } finally { await context.close() }
   })
 
@@ -713,7 +762,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await visitor.getByText('This pass has already been used for check-in.', { exact: true }).waitFor()
       await visitor.getByRole('link', { name: 'Visitor management', exact: true }).click()
       await status(row(visitor, purpose), 'Checked in')
-      await confirm(visitor, row(visitor, purpose), 'Check out')
+      await confirm(visitor, row(visitor, purpose), 'Check Out')
       await visitor.getByRole('navigation', { name: 'Workspace', exact: true }).getByRole('link', { name: 'Overview' }).click()
       await visitor.getByRole('link', { name: 'Operations insights' }).click()
       const reportEvent = visitor.waitForEvent('download')
@@ -794,7 +843,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     const context = await browser.newContext()
     try {
       const page = await context.newPage()
-      await page.goto(base + '/login')
+      await page.goto(base + '/visitor/login')
       await labels(page, 'Email address').fill(visitorEmail)
       await page.locator('input[name=password]').fill(pw)
       await page.getByRole('checkbox', { name: 'Remember me' }).check()
@@ -813,7 +862,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await page.clock.setSystemTime(new Date(Date.now() + 65 * 60_000))
       await page.goto(base + '/visitor/history')
       await tokenRefresh
-      await page.getByRole('heading', { name: /Welcome back|Could not load access/ }).waitFor()
+      await page.getByRole('heading', { name: /Visitor Login|Could not load access/ }).waitFor()
       assert.equal(await page.getByRole('table', { name: 'Your visits' }).count(), 0)
     } finally { await context.close() }
   })
