@@ -12,6 +12,7 @@ import { nextVisitTime, parseVisitTime } from '../src/lib/time.js'
 const base = 'http://127.0.0.1:5178'
 const pw = 'LocalTestOnly!2026'
 const labels = (page, text) => page.getByLabel(new RegExp(text, 'i')).first()
+const externalPopupAssets = url => ['unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname)
 
 async function waitForServer() {
   for (let i = 0; i < 80; i++) {
@@ -41,6 +42,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
   t.after(() => browser.close())
   const visitorContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'America/Los_Angeles' })
   const adminContext = await browser.newContext()
+  await adminContext.route(externalPopupAssets, route => route.abort())
   const outsiderContext = await browser.newContext()
   const visitor = await visitorContext.newPage()
   const admin = await adminContext.newPage()
@@ -587,9 +589,8 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
 
   await stage('Google emulator sign-in creates a visitor, supports linking, and preserves existing records', async () => {
     const googleContext = await browser.newContext()
-    const preventExternal = url => ['unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname)
-    await googleContext.route(preventExternal, route => route.abort())
-    await visitorContext.route(preventExternal, route => route.abort())
+    await googleContext.route(externalPopupAssets, route => route.abort())
+    await visitorContext.route(externalPopupAssets, route => route.abort())
     const avatar = 'https://avatar.accessflow.invalid/demo.png'
     await googleContext.route(avatar, route => route.fulfill({
       contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII=', 'base64'),
@@ -624,7 +625,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await status(row(visitor, allowed), 'Checked out')
     } finally {
       await googleContext.close()
-      await visitorContext.unroute(preventExternal)
+      await visitorContext.unroute(externalPopupAssets)
     }
   })
 
