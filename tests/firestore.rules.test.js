@@ -54,7 +54,8 @@ function requestBatch(db, uid, visit, ref = doc(collection(db, 'visits'))) {
   const batch = writeBatch(db);
   const minute = typeof visit.scheduledAt?.toMillis === 'function' ? visit.scheduledAt.toMillis() : future.toMillis();
   batch.set(ref, visit);
-  batch.set(doc(db, 'visitSlots', uid, 'minutes', String(minute)), { visitId: ref.id });
+  const slots = ref.parent.id === 'demoVisits' ? 'demoVisitSlots' : 'visitSlots';
+  batch.set(doc(db, slots, uid, 'minutes', String(minute)), { visitId: ref.id });
   setAudit(batch, ref, uid, null, 'pending');
   return batch;
 }
@@ -113,8 +114,36 @@ test('an unverified existing visitor or admin cannot access protected Firestore 
   await assertFails(setDoc(profileRef(actor(fresh, false), fresh), profile(fresh)));
   await assertFails(getDocs(collection(security, 'visits')));
   await assertFails(change(visitRef(security), admin, 'pending', review()));
+  await assertFails(requestBatch(visitor, alice, newVisit(alice, { schemaVersion: 2 })).commit());
   await assertSucceeds(getDoc(visitRef(actor(alice))));
   await assertSucceeds(getDoc(visitRef(actor(admin))));
+});
+
+test('a trusted demo grant permits the full lifecycle on its own demo records only', async () => {
+  const demoGrant = db => doc(db, 'demoWorkspaces', alice);
+  const db = actor(alice);
+  const ref = doc(collection(db, 'demoVisits'));
+  const request = newVisit(alice, { schemaVersion: 2 });
+  await assertFails(setDoc(demoGrant(db), { enabled: true }));
+  await assertFails(requestBatch(db, alice, request, ref).commit());
+  await env.withSecurityRulesDisabled(context => setDoc(demoGrant(context.firestore()), { enabled: true }));
+  await assertFails(getDoc(demoGrant(actor(alice, false))));
+  await assertFails(getDoc(demoGrant(actor(bob))));
+  const unverified = actor(alice, false);
+  await assertFails(requestBatch(unverified, alice, request, doc(unverified, ref.path)).commit());
+  await assertSucceeds(requestBatch(db, alice, request, ref).commit());
+  await assertSucceeds(requestBatch(db, alice, request).commit());
+  await assertSucceeds(getDocs(query(collection(db, 'demoVisits'), where('visitorId', '==', alice))));
+  await assertFails(getDocs(collection(db, 'demoVisits')));
+  await assertFails(getDoc(doc(actor(admin), ref.path)));
+  await assertFails(getDoc(doc(actor(bob), ref.path)));
+  await assertFails(change(visitRef(db), alice, 'pending', review('approved', { reviewedBy: alice })));
+  await assertSucceeds(change(ref, alice, 'pending', review('approved', { reviewedBy: alice })));
+  await assertSucceeds(change(ref, alice, 'approved', { status: 'checked_in', updatedAt: serverTimestamp(), checkedInAt: serverTimestamp() }));
+  await assertSucceeds(change(ref, alice, 'checked_in', { status: 'checked_out', updatedAt: serverTimestamp(), checkedOutAt: serverTimestamp() }));
+  assert.equal((await assertSucceeds(getDoc(ref))).get('status'), 'checked_out');
+  await env.withSecurityRulesDisabled(context => setDoc(demoGrant(context.firestore()), { enabled: false }));
+  await assertFails(getDoc(ref));
 });
 
 test('a newly authenticated visitor can create and read exactly their own profile', async () => {
@@ -307,6 +336,7 @@ test('audit companions are mandatory, private, immutable and tied to the real ac
   await assertFails(updateDoc(ref, review()));
   await assertFails(change(ref, admin, 'pending', review(), { actorId: alice }));
   await assertFails(change(ref, admin, 'checked_in', review()));
+  await assertFails(change(ref, admin, 'pending', review(), { operationId: '-'.repeat(36) }));
   const orphan = writeBatch(db);
   setAudit(orphan, ref, admin, 'pending', 'approved');
   await assertFails(orphan.commit());
