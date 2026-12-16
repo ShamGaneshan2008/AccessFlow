@@ -45,7 +45,7 @@ No paid billing, paid recovery features or hosted CI runs were enabled.
 
 3. Email/Password is already enabled and the default Firestore database already exists in Mumbai. Preserve this configuration and do not enable paid services.
 4. The committed `.env.production` holds the public Web SDK configuration for the registered AccessFlow app. Keep local environment overrides aligned with this project. Do not set `VITE_USE_FIREBASE_EMULATORS` for production.
-5. Managers can create and verify their own accounts as Visitors. A Firebase project administrator then approves the UID using the [manager approval procedure](docs/MANAGER_APPROVAL.md). Existing managers keep their roles.
+5. Existing managers keep their roles. A verified visitor can request manager access in AccessFlow. Use the [manager approval procedure](docs/MANAGER_APPROVAL.md) to review requests or bootstrap the first manager in a new project.
 
 ## Deploy a newer release
 
