@@ -11,6 +11,7 @@ import { limits } from '../lib/validation';
 import { approvalExpired, transitions } from '../lib/visitLifecycle';
 import { EmptyState, Feedback, Loading, StatusBadge } from './Common';
 import { VisitorPass } from './VisitorPass';
+import { VisitJourney } from './VisitJourney';
 
 const actions = {
   approved: { label: 'Approve', title: 'Approve visit?', success: 'Visit approved.', description: 'The visitor will be able to see the approval in their dashboard.', icon: Check },
@@ -82,11 +83,12 @@ function VisitDialog({ selection, onClose, onSuccess }) {
 }
 
 export function VisitTable({ visits, admin = false, emptyTitle, emptyText, emptyAction, allowActions = true }) {
-  const { now } = useOutletContext();
+  const { now, demo } = useOutletContext();
   const { visits: authorizedVisits, loading, error, fromCache, retry } = useContext(VisitsContext);
   const [selection, setSelection] = useState(null);
   const [success, setSuccess] = useState('');
   const [passId, setPassId] = useState(null);
+  const [journey, setJourney] = useState(null);
   if (loading) return <Loading>Loading visit records…</Loading>;
   if (error) return <div className="table-feedback"><Feedback>{error}</Feedback>
     <button className="button secondary" onClick={retry} type="button">Refresh records</button></div>;
@@ -127,6 +129,7 @@ export function VisitTable({ visits, admin = false, emptyTitle, emptyText, empty
               <td role="cell" className="cell-status">
                 <span className="mobile-cell-label" aria-hidden="true">Status</span>
                 <StatusBadge status={visit.status} />
+                <button type="button" className="button small secondary pass-link" onClick={() => setJourney(visit)}>View timeline</button>
                 {!admin && canShowPass(visit, fromCache) && <button type="button" className="button small secondary pass-link" onClick={() => setPassId(visit.id)}>View pass</button>}
                 {visit.syncing && <span className="cell-detail"><Clock3 size={13} aria-hidden="true" /> Syncing</span>}
                 {visit.status === 'rejected' && visit.rejectionReason && <span className="cell-detail">Reason: {visit.rejectionReason}</span>}
@@ -153,6 +156,8 @@ export function VisitTable({ visits, admin = false, emptyTitle, emptyText, empty
       setSelection(null);
       setSuccess(message);
     }} />}
-    {passId && <VisitorPass visit={authorizedVisits.find(visit => visit.id === passId)} fromCache={fromCache} onClose={() => setPassId(null)} />}
+    {passId && <VisitorPass visit={authorizedVisits.find(visit => visit.id === passId)} fromCache={fromCache} demo={demo} onClose={() => setPassId(null)} />}
+    {journey && <VisitJourney visit={authorizedVisits.find(visit => visit.id === journey.id) ?? journey}
+      demo={demo} admin={admin} onClose={() => setJourney(null)} />}
   </>;
 }
