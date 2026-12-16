@@ -2,13 +2,14 @@ import { Suspense, useContext, useEffect, useState } from 'react';
 import {
   Bell, CalendarClock, ClipboardList, LayoutDashboard, LogOut, Plus, Settings, ShieldAlert, ShieldCheck, UserRound,
 } from 'lucide-react';
-import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import { VisitsProvider } from '../context/VisitsContext';
 import { authenticationMessage } from '../lib/errors';
 import { formatDashboardDate } from '../lib/time';
 import { limits } from '../services/visits';
 import { Brand, Feedback, Loading, PublicHeader } from './Common';
+import { ThemeToggle } from './ThemeToggle';
 
 export function useClock() {
   const [now, setNow] = useState(() => new Date());
@@ -24,12 +25,16 @@ export function useClock() {
   return now;
 }
 
-export function Guard({ role }) {
+export function Guard({ role, demo }) {
   const auth = useContext(AuthContext);
   if (auth.loading) return <><PublicHeader /><main id="main"><Loading>Checking your session…</Loading></main></>;
   if (auth.user && !auth.verified) return <Navigate replace to="/verify-email" />;
   if (auth.error || (auth.user && !auth.role)) return <ProfileRecovery />;
   if (!auth.user) return <Navigate replace to="/login" />;
+  if (demo) {
+    if (auth.demoPending) return <><PublicHeader /><main id="main"><Loading>Checking demo access…</Loading></main></>;
+    return auth.demoAllowed ? <Outlet /> : <Navigate replace to={`/${auth.role}`} />;
+  }
   if (auth.role !== role) return <Navigate replace to={auth.role === 'admin' ? '/admin' : '/visitor'} />;
   return <Outlet />;
 }
@@ -75,27 +80,25 @@ function ProfileRecovery() {
 }
 
 const visitorNav = [
-  { to: '/visitor', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/visitor/new', label: 'New request', icon: Plus },
-  { to: '/visitor/history', label: 'My visits', icon: ClipboardList },
-  { to: '/visitor/notifications', label: 'Notifications', icon: Bell },
-  { to: '/visitor/settings', label: 'Profile & settings', icon: Settings },
+  { path: '', label: 'Overview', icon: LayoutDashboard, end: true },
+  { path: '/new', label: 'New request', icon: Plus },
+  { path: '/history', label: 'My visits', icon: ClipboardList },
+  { path: '/notifications', label: 'Notifications', icon: Bell },
 ];
 const adminNav = [
-  { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/admin/visits', label: 'Visitor management', icon: ClipboardList },
-  { to: '/admin/notifications', label: 'Notifications', icon: Bell },
-  { to: '/admin/settings', label: 'Profile & settings', icon: Settings },
+  { path: '', label: 'Overview', icon: LayoutDashboard, end: true },
+  { path: '/visits', label: 'Visitor management', icon: ClipboardList },
+  { path: '/notifications', label: 'Notifications', icon: Bell },
 ];
 
-export function Workspace() {
-  const { user, role, profile, logout } = useContext(AuthContext);
+export function Workspace({ role, demo }) {
+  const { user, role: accountRole, profile, demoAllowed, logout } = useContext(AuthContext);
   const { pathname } = useLocation();
   const [logoutError, setLogoutError] = useState('');
   const [signingOut, setSigningOut] = useState(false);
   const now = useClock();
   const admin = role === 'admin';
-  const base = admin ? '/admin' : '/visitor';
+  const base = `${demo ? '/demo' : ''}/${role}`;
   const nav = admin ? adminNav : visitorNav;
   const RoleIcon = admin ? ShieldCheck : UserRound;
   const needsVisits = !/\/(new|settings|archive)\/?$/i.test(pathname);
@@ -106,19 +109,27 @@ export function Workspace() {
     catch (error) { setLogoutError(authenticationMessage(error)); }
     finally { setSigningOut(false); }
   }
-  return <VisitsProvider key={`${user.uid}:${role}:${needsVisits}`} uid={user.uid} role={role} enabled={needsVisits}>
+  return <VisitsProvider key={`${user.uid}:${base}:${needsVisits}`} uid={user.uid} role={role} demo={demo} enabled={needsVisits}>
     <div className="workspace">
       <aside className="sidebar">
         <div className="sidebar-brand"><Brand to={base} /></div>
         <div className="workspace-role"><div className="role-icon"><RoleIcon aria-hidden="true" size={19} /></div><div>
-          <strong>{admin ? 'Security workspace' : 'Visitor workspace'}</strong><span>Visitor management</span>
+          <strong>{demo ? 'Demo Workspace' : admin ? 'Security workspace' : 'Visitor workspace'}</strong><span>{demo ? (admin ? 'Visitor Manager' : 'Visitor') : 'Visitor management'}</span>
         </div></div>
         <p className="nav-title">WORKSPACE</p>
         <nav className="side-nav" aria-label="Workspace">
-          {nav.map(({ to, icon: Icon, label, end }) => <NavLink key={to} to={to} end={end}>
+          {nav.map(({ path, icon: Icon, label, end }) => <NavLink key={path} to={base + path} end={end}>
             <Icon size={20} aria-hidden="true" />{label}
           </NavLink>)}
+          {!demo && <NavLink to={base + '/settings'}><Settings size={20} aria-hidden="true" />Profile &amp; settings</NavLink>}
         </nav>
+        {demoAllowed && <nav className="side-nav demo-nav" aria-label="Demo Workspace">
+          {demo ? <>
+            <NavLink to="/demo/visitor">Demo Visitor</NavLink>
+            <NavLink to="/demo/admin">Demo Visitor Manager</NavLink>
+            <Link to={`/${accountRole}`}>Exit Demo Workspace</Link>
+          </> : <Link to="/demo/visitor">Open Demo Workspace</Link>}
+        </nav>}
         <div className="sidebar-footer"><span className="sidebar-version">ACCESSFLOW</span><span>Visitor operations</span></div>
       </aside>
       <section className="workspace-body">
@@ -126,16 +137,18 @@ export function Workspace() {
           <div className="topbar-brand"><Brand to={base} /></div>
           <span className="topbar-date"><CalendarClock size={17} aria-hidden="true" />{formatDashboardDate(now)} <span className="timezone-pill">IST</span></span>
           <div className="account">
+            <ThemeToggle />
             <span className="account-avatar" aria-hidden="true">{profile.displayName?.trim().charAt(0).toUpperCase() || 'A'}</span>
-            <div className="account-label"><strong>{profile.displayName || 'Account'}</strong><span>{admin ? 'Administrator' : 'Visitor'}</span></div>
+            <div className="account-label"><strong>{profile.displayName || 'Account'}</strong><span>{admin ? (demo ? 'Visitor Manager' : 'Administrator') : 'Visitor'}</span></div>
             <button type="button" className="button secondary signout-button" onClick={handleLogout} disabled={signingOut}>
               <LogOut size={16} aria-hidden="true" /><span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
             </button>
           </div>
         </header>
         <main id="main" className="dashboard-main">
+          {demo && <Feedback kind="info">Demo Workspace · {admin ? 'Visitor Manager' : 'Visitor'}</Feedback>}
           {logoutError && <Feedback>{logoutError}</Feedback>}
-          <Suspense fallback={<Loading>Loading workspace…</Loading>}><Outlet context={{ now }} /></Suspense>
+          <Suspense fallback={<Loading>Loading workspace…</Loading>}><Outlet context={{ now, role, demo, base }} /></Suspense>
         </main>
       </section>
     </div>
