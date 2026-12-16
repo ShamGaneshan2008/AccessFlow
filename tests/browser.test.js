@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
+import { approveManager } from '../scripts/approve-manager.js'
 import { emulatorEmailCode, provisionDemoAdmin, verifyDemoAccount } from '../scripts/seed-demo.js'
 import { nextVisitTime, parseVisitTime } from '../src/lib/time.js'
 
@@ -152,23 +153,23 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await popup.locator('#sign-in').click()
   }
 
-  async function createVisit(purpose) {
-    await visitor.goto(base + '/visitor/new')
-    await labels(visitor, 'Visitor name').fill('Taylor Demo')
-    await labels(visitor, 'Host or department').fill('Facilities team')
-    await labels(visitor, 'Purpose').fill(purpose)
-    const scheduled = visitor.locator('input[type="datetime-local"]')
+  async function createVisit(purpose, page = visitor, name = 'Taylor Demo') {
+    await page.goto(base + '/visitor/new')
+    await labels(page, 'Visitor name').fill(name)
+    await labels(page, 'Host or department').fill('Facilities team')
+    await labels(page, 'Purpose').fill(purpose)
+    const scheduled = page.locator('input[type="datetime-local"]')
     const minute = String(requestMinute++).padStart(2, '0')
     if (await scheduled.count()) {
       await scheduled.fill(`${futureIst().slice(0, -2)}${minute}`)
     } else {
-      await visitor.locator('input[type="date"]').fill(futureIst().slice(0, 10))
-      await visitor.locator('input[type="time"]').fill(`14:${minute}`)
+      await page.locator('input[type="date"]').fill(futureIst().slice(0, 10))
+      await page.locator('input[type="time"]').fill(`14:${minute}`)
     }
-    await capture(visitor, 'new-visit')
+    if (page === visitor) await capture(page, 'new-visit')
     const start = performance.now()
-    await button(visitor, 'Submit request').click()
-    await visitor.waitForURL('**/visitor/history')
+    await button(page, 'Submit request').click()
+    await page.waitForURL('**/visitor/history')
     t.diagnostic(`Visit submission to history: ${Math.round(performance.now() - start)} ms`)
   }
 
@@ -793,6 +794,67 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await visitor.waitForURL('**/visitor')
     await visitor.goto(base + '/admin/passes')
     await visitor.waitForURL('**/visitor')
+  })
+
+  await stage('trusted UID approval enables a second manager while two visitors retain separate records', async () => {
+    const secondContext = await browser.newContext()
+    try {
+      const manager = await secondContext.newPage()
+      manager.setDefaultTimeout(12_000)
+      manager.on('pageerror', error => pageErrors.push(error.message))
+      const email = `second-manager-${id}@organization.example`
+      const signup = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: pw, displayName: 'Second Manager', returnSecureToken: true }),
+      })
+      assert.equal(signup.ok, true)
+      const { localId, idToken } = await signup.json()
+      await assert.rejects(approveManager('demo-accessflow', localId), /requires an enabled account with a verified email/)
+      await verifyDemoAccount(email, idToken)
+      await manager.goto(base + '/visitor/login')
+      await labels(manager, 'Email address').fill(email)
+      await manager.locator('input[name=password]').fill(pw)
+      await button(manager, 'Sign in').click()
+      const setup = manager.getByRole('button', { name: 'Finish registration' })
+      const home = manager.getByRole('heading', { name: 'Welcome, Second' })
+      await setup.or(home).waitFor()
+      if (await setup.isVisible()) {
+        await labels(manager, 'Full name').fill('Second Manager')
+        await setup.click()
+      }
+      await home.waitFor()
+      await manager.goto(base + '/manager/login')
+      await manager.getByRole('heading', { name: 'Visitor Manager access denied' }).waitFor()
+      assert.equal(await approveManager('demo-accessflow', localId), true)
+      assert.equal(await approveManager('demo-accessflow', localId), false, 'Repeating approval must preserve the existing role')
+      await manager.waitForURL('**/admin')
+      await manager.goto(base + '/admin/settings')
+      assert.equal(await labels(manager, 'Full name').inputValue(), 'Second Manager')
+
+      const firstPurpose = 'Concurrent workflow tour ' + id
+      const secondPurpose = 'Independent visitor review ' + id
+      await admin.goto(base + '/admin/visits')
+      await manager.goto(base + '/admin/visits')
+      await createVisit(firstPurpose)
+      await createVisit(secondPurpose, outsider, 'Jordan Demo')
+      for (const current of [admin, manager]) {
+        await status(row(current, firstPurpose), 'Pending')
+        await status(row(current, secondPurpose), 'Pending')
+      }
+      assert.equal(await row(visitor, secondPurpose).count(), 0)
+      assert.equal(await row(outsider, firstPurpose).count(), 0)
+
+      await confirm(admin, row(admin, firstPurpose), 'Accept visit')
+      await status(row(manager, firstPurpose), 'Approved')
+      await status(row(visitor, firstPurpose), 'Approved')
+      await confirm(manager, row(manager, secondPurpose), 'Decline visit', 'Host unavailable')
+      await row(outsider, secondPurpose).getByText('Reason: Host unavailable').waitFor()
+      await confirm(manager, row(manager, firstPurpose), 'Check In')
+      await status(row(admin, firstPurpose), 'Checked in')
+      await confirm(admin, row(admin, firstPurpose), 'Check Out')
+      await status(row(manager, firstPurpose), 'Checked out')
+      await status(row(visitor, firstPurpose), 'Checked out')
+    } finally { await secondContext.close() }
   })
 
   await stage('IST picker refreshes its default and preserves deliberately selected times', async () => {
