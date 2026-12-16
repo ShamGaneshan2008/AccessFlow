@@ -250,6 +250,7 @@ test('visit submission rejects missing, extra, wrongly typed, blank and oversize
     { extra: true }, { visitorName: '' }, { host: ' \t' }, { purpose: 'A'.repeat(501) },
     { contactNumber: 1234 }, { organisation: 'A'.repeat(121) },
     { scheduledAt: '2099-01-01' }, { scheduledAt: epoch },
+    { expectedMinutes: 14 }, { expectedMinutes: 481 }, { expectedMinutes: 30.5 },
   ]) {
     await assertFails(requestBatch(db, alice, newVisit(alice, { schemaVersion: 2, ...invalid })).commit());
   }
@@ -345,9 +346,33 @@ test('audit companions are mandatory, private, immutable and tied to the real ac
   assert.equal((await assertSucceeds(getDoc(audit))).get('actorId'), admin);
   await assertSucceeds(getDoc(doc(visitRef(actor(alice)), 'audit', 'approved')));
   await assertFails(getDoc(doc(visitRef(actor(bob)), 'audit', 'approved')));
-  await assertFails(getDocs(collection(visitRef(actor(alice)), 'audit')));
+  await assertSucceeds(getDocs(collection(visitRef(actor(alice)), 'audit')));
+  await assertFails(getDocs(collection(visitRef(actor(bob)), 'audit')));
+  await assertFails(getDocs(collection(visitRef(actor(alice, false)), 'audit')));
   await assertFails(updateDoc(audit, { actorId: alice }));
   await assertFails(deleteDoc(audit));
+});
+
+test('persistent alerts require a verified account and a current authorized visit condition', async () => {
+  const ref = (db, uid, id) => doc(db, 'users', uid, 'notificationAlerts', id);
+  const start = Timestamp.fromMillis(Date.now() - 45 * 60_000);
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await updateDoc(visitRef(db), { status: 'checked_in', checkedInAt: start, expectedMinutes: 30 });
+  });
+  const alert = {
+    visitId: 'alice-visit', type: 'overdue', relatedId: null, recordedAt: serverTimestamp(),
+  };
+  const id = 'alice-visit_overdue';
+  await assertFails(setDoc(ref(actor(alice), alice, id), alert));
+  await assertFails(setDoc(ref(actor(admin, false), admin, id), alert));
+  await assertFails(setDoc(ref(actor(admin), admin, 'wrong-id'), alert));
+  await assertFails(setDoc(ref(actor(admin), admin, 'bob-visit_overdue'), { ...alert, visitId: 'bob-visit' }));
+  const recorded = ref(actor(admin), admin, id);
+  await assertSucceeds(setDoc(recorded, alert));
+  await assertFails(getDoc(ref(actor(alice), admin, id)));
+  await assertFails(updateDoc(recorded, { recordedAt: serverTimestamp() }));
+  await assertFails(deleteDoc(recorded));
 });
 
 test('a visitor can cancel an approval and security cannot check in a cancelled visit', async () => {
