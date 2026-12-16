@@ -15,6 +15,30 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
     }
 
+    function profilePath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function managerRequestPath(uid) {
+      return /databases/$(database)/documents/managerRequests/$(uid);
+    }
+
+    function canReviewManagerRequest(uid) {
+      return hasRole('admin') && request.auth.uid != uid;
+    }
+
+    function isManagerPromotion(uid) {
+      let before = get(managerRequestPath(uid)).data;
+      let after = getAfter(managerRequestPath(uid)).data;
+      return canReviewManagerRequest(uid)
+        && resource.data.role == 'visitor'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'managerApprovedAt'])
+        && request.resource.data.role == 'admin'
+        && request.resource.data.managerApprovedAt == request.time
+        && before.status == 'pending' && after.status == 'approved'
+        && after.reviewedAt == request.time && after.reviewedBy == request.auth.uid;
+    }
+
     function requiredText(value, maxLength) {
       return value is string
         && value.size() <= maxLength
@@ -96,13 +120,11 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      // Administrator provisioning is a trusted Firebase console operation.
-      // No dashboard reads other users' profiles; names are on the visit.
       allow get: if isSelf(uid);
       allow create: if isSelf(uid) && validVisitorProfile(request.resource.data);
-      allow update: if isSelf(uid)
+      allow update: if (isSelf(uid)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName'])
-        && requiredText(request.resource.data.displayName, 100);
+        && requiredText(request.resource.data.displayName, 100)) || isManagerPromotion(uid);
 
       function validVisitorProfile(profile) {
         let fields = ['displayName', 'email', 'role', 'createdAt'];
@@ -119,6 +141,34 @@ service cloud.firestore {
         allow get, list: if isSelf(uid) && (hasRole('visitor') || hasRole('admin'));
         allow create: if isSelf(uid) && (hasRole('visitor') || hasRole('admin'))
           && validNotificationRead(notificationId);
+      }
+    }
+
+    match /managerRequests/{uid} {
+      allow get: if isSelf(uid) || hasRole('admin');
+      allow list: if hasRole('admin');
+      allow create: if isSelf(uid) && hasRole('visitor') && validManagerRequest(request.resource.data);
+      allow update: if canReviewManagerRequest(uid) && validManagerDecision(uid);
+
+      function validManagerRequest(data) {
+        let fields = ['displayName', 'email', 'note', 'status', 'createdAt', 'reviewedAt', 'reviewedBy'];
+        return data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+          && data.email == request.auth.token.email
+          && requiredText(data.email, 254) && requiredText(data.displayName, 100)
+          && optionalText(data.note, 500)
+          && data.status == 'pending' && data.createdAt == request.time
+          && data.reviewedAt == null && data.reviewedBy == null;
+      }
+
+      function validManagerDecision(uid) {
+        let data = request.resource.data;
+        let profile = getAfter(profilePath(uid)).data;
+        return resource.data.status == 'pending'
+          && data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedAt', 'reviewedBy'])
+          && data.reviewedAt == request.time && data.reviewedBy == request.auth.uid
+          && get(profilePath(uid)).data.role == 'visitor'
+          && ((data.status == 'approved' && profile.role == 'admin' && profile.managerApprovedAt == request.time)
+            || (data.status == 'rejected' && profile.role == 'visitor'));
       }
     }
 
