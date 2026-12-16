@@ -12,6 +12,7 @@ import { EmailAction, ForgotPassword, VerifyEmail } from './pages/EmailActions';
 const Notifications = lazy(() => import('./pages/Notifications'));
 const Operations = lazy(() => import('./pages/Operations'));
 const VisitArchive = lazy(() => import('./pages/VisitArchive'));
+const PassScanner = lazy(() => import('./pages/PassScanner'));
 
 function workspaceRoutes(role, demo = false) {
   const admin = role === 'admin';
@@ -20,6 +21,7 @@ function workspaceRoutes(role, demo = false) {
       <Route index element={admin ? <AdminDashboard /> : <VisitorDashboard />} />
       {admin ? <>
         <Route path="visits" element={<ManageVisits />} />
+        <Route path="passes" element={<PassScanner />} />
         <Route path="insights" element={<Operations />} />
       </> : <>
         <Route path="new" element={<NewVisit />} />
