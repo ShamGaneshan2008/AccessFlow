@@ -1,4 +1,4 @@
-import { createContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useEffect, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { createAccount, endSession, refreshEmailStatus, requestVerification, signIn, signInWithGoogle, verificationSentAt, verifiedClaim, watchSession } from '../services/authentication';
@@ -9,6 +9,7 @@ export const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [session, setSession] = useState({ ready: false, user: null, error: '' });
   const [record, setRecord] = useState(null);
+  const [demoGrant, setDemoGrant] = useState(null);
   const [revision, setRevision] = useState(0);
   const [provisioning, setProvisioning] = useState(false);
   const [lastVerification, setLastVerification] = useState(null);
@@ -24,12 +25,16 @@ export function AuthProvider({ children }) {
       if (previousUid !== user?.uid) {
         previousUid = user?.uid;
         setRecord(null);
+        setDemoGrant(null);
         setSession({ ready: false, user: null, error: '' });
       }
       try {
         const verified = user ? await verifiedClaim(user) : false;
         if (generation === current) {
-          if (!verified) setRecord(null);
+          if (!verified) {
+            setRecord(null);
+            setDemoGrant(null);
+          }
           setSession({ ready: true, user, verified, error: '' });
         }
       } catch {
@@ -38,6 +43,20 @@ export function AuthProvider({ children }) {
     }, () => { generation++; failed(); });
     return () => { generation++; stop(); };
   }, []);
+  useEffect(() => {
+    if (!uid || !verified) return;
+    const unavailable = () => setDemoGrant({ uid, enabled: false });
+    const timer = setTimeout(unavailable, 12000);
+    const stop = onSnapshot(doc(db, 'demoWorkspaces', uid), { includeMetadataChanges: true }, snapshot => {
+      if (snapshot.metadata.fromCache) return;
+      clearTimeout(timer);
+      setDemoGrant({ uid, enabled: snapshot.get('enabled') === true });
+    }, () => {
+      clearTimeout(timer);
+      unavailable();
+    });
+    return () => { clearTimeout(timer); stop(); };
+  }, [uid, verified]);
   useEffect(() => {
     if (!uid || !verified || provisioning) return;
     let active = true;
@@ -89,11 +108,14 @@ export function AuthProvider({ children }) {
   const matching = verified && record?.uid === uid && record?.revision === revision ? record : null;
   const profile = matching?.profile;
   const role = profile?.role === 'admin' || profile?.role === 'visitor' ? profile.role : null;
+  const refreshVerification = useCallback(() => refreshEmailStatus(user), [user]);
   const value = {
     user,
     verified,
     role,
     profile,
+    demoAllowed: verified && demoGrant?.uid === uid && demoGrant.enabled,
+    demoPending: Boolean(uid && verified && demoGrant?.uid !== uid),
     loading: !session.ready || provisioning || Boolean(uid && verified && !matching),
     error: session.error || matching?.error,
     missingProfile: Boolean(uid && matching && !matching.error && !profile),
@@ -101,7 +123,7 @@ export function AuthProvider({ children }) {
     register,
     loginWithGoogle: signInWithGoogle,
     resendVerification,
-    refreshVerification: () => refreshEmailStatus(user),
+    refreshVerification,
     verificationSentAt: lastVerification?.uid === uid ? lastVerification?.sentAt : uid && verificationSentAt(uid),
     verificationDeliveryFailed: lastVerification?.uid === uid && lastVerification?.deliveryFailed === true,
     retryProfile: () => setRevision(number => number + 1),
