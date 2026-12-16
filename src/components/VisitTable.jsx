@@ -14,8 +14,8 @@ import { VisitorPass } from './VisitorPass';
 import { VisitJourney } from './VisitJourney';
 
 const actions = {
-  approved: { label: 'Approve', title: 'Approve visit?', success: 'Visit approved.', description: 'The visitor will be able to see the approval in their dashboard.', icon: Check },
-  rejected: { label: 'Reject', title: 'Reject visit?', success: 'Visit rejected.', description: 'The visitor will see the rejection and any reason you provide.', icon: X, danger: true },
+  approved: { label: 'Accept visit', title: 'Accept visit?', success: 'Visit approved.', description: 'The visitor will see the approval and can open their pass.', icon: Check },
+  rejected: { label: 'Decline visit', title: 'Decline visit?', success: 'Visit rejected.', description: 'The visitor will see the rejection and any reason you provide.', icon: X, danger: true },
   cancelled: { label: 'Cancel request', title: 'Cancel this request?', success: 'Visit request cancelled.', description: 'The visit will stay in your history. Any approval and visitor pass will end.', icon: X, danger: true },
   checked_in: { label: 'Check in', title: 'Check in visitor?', success: 'Visitor checked in.', description: 'This records the current time as their arrival and adds them to on-site occupancy.', icon: ArrowDownToLine },
   checked_out: { label: 'Check out', title: 'Check out visitor?', success: 'Visitor checked out.', description: 'This records the current time as their departure and removes them from on-site occupancy.', icon: ArrowUpFromLine },
@@ -139,7 +139,7 @@ export function VisitTable({ visits, admin = false, emptyTitle, emptyText, empty
                 <div className="action-buttons">
                   {availableActions(visit, admin, now.getTime(), fromCache).map(status => {
                     const ActionIcon = actions[status].icon;
-                    return <button type="button" className={`button small ${actions[status].danger ? 'danger-outline' : 'secondary'}`} key={status} onClick={() => {
+                    return <button type="button" className={`button small ${actions[status].danger ? 'danger-outline' : 'primary'}`} key={status} onClick={() => {
                       setSuccess('');
                       setSelection({ visit, status });
                     }}><ActionIcon size={15} aria-hidden="true" />{actions[status].label}</button>;
