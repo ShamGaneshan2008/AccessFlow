@@ -1,20 +1,22 @@
 import {
-  Timestamp, collection, doc, onSnapshot, query, runTransaction, serverTimestamp, where,
+  Timestamp, collection, doc, documentId, getDocFromServer, onSnapshot, query, runTransaction, serverTimestamp, where,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { asDate, dayKey } from '../lib/time';
 import { visitFields } from '../lib/validation';
 import { observeOperation } from '../lib/diagnostics';
 import { recordAudit } from './audit';
+import { visitCollection } from '../lib/visitLifecycle';
+import { reconcileConcurrentWrite } from '../lib/transactions';
 
 export { limits } from '../lib/validation';
 export { statusLabels } from '../lib/visitLifecycle';
 
-export const visitCollection = demo => demo ? 'demoVisits' : 'visits';
-
-export function subscribeVisits(uid, role, demo, onData, onError) {
+export function subscribeVisits(uid, role, demo, reference, onData, onError) {
   const visits = collection(db, visitCollection(demo));
-  const records = role === 'admin' && !demo ? visits : query(visits, where('visitorId', '==', uid));
+  const constraints = role === 'admin' && !demo ? [] : [where('visitorId', '==', uid)];
+  if (reference) constraints.push(where(documentId(), '==', reference));
+  const records = query(visits, ...constraints);
   return onSnapshot(records, { includeMetadataChanges: true }, snapshot => {
     const entries = snapshot.docs.map(entry => ({
       ...entry.data({ serverTimestamps: 'estimate' }),
@@ -40,15 +42,18 @@ export function createVisit(uid, values, demo) {
   const visits = collection(db, visitCollection(demo));
   const ref = doc(visits);
   const operationId = crypto.randomUUID();
+  function confirmDuplicate(previous) {
+    if (previous?.exists() && Object.entries(fields).every(([field, value]) =>
+      (previous.get(field) ?? (field === 'expectedMinutes' ? 30 : undefined)) === value)) {
+      return { reused: true };
+    }
+    throw Object.assign(new Error('This minute already has a request.'), { code: 'accessflow/duplicate-slot' });
+  }
   return observeOperation('Visit submission', () => runTransaction(db, async transaction => {
     const reservation = await transaction.get(slot);
     if (reservation.exists()) {
       const previous = await transaction.get(doc(visits, reservation.get('visitId')));
-      if (previous.exists() && Object.entries(fields).every(([field, value]) =>
-        (previous.get(field) ?? (field === 'expectedMinutes' ? 30 : undefined)) === value)) {
-        return { reused: true };
-      }
-      throw Object.assign(new Error('This minute already has a request.'), { code: 'accessflow/duplicate-slot' });
+      return confirmDuplicate(previous);
     }
     transaction.set(ref, {
       schemaVersion: 2,
@@ -67,7 +72,12 @@ export function createVisit(uid, values, demo) {
     transaction.set(slot, { visitId: ref.id });
     recordAudit(transaction, ref, uid, null, 'pending', operationId);
     return { reused: false };
-  }, { maxAttempts: 4 }));
+  }, { maxAttempts: 4 }).catch(error => reconcileConcurrentWrite(error, async () => {
+    const reservation = await getDocFromServer(slot);
+    if (!reservation.exists()) return null;
+    const previous = await getDocFromServer(doc(visits, reservation.get('visitId')));
+    return previous.exists() ? previous : null;
+  }, confirmDuplicate)));
 }
 
 export function visitMetrics(visits, today) {
@@ -78,15 +88,4 @@ export function visitMetrics(visits, today) {
     if (visit.status === 'checked_out' && dayKey(visit.checkedOutAt) === today) metrics.completed++;
     return metrics;
   }, { requested: 0, pending: 0, inside: 0, completed: 0 });
-}
-
-export function filterVisits(visits, status, date, search) {
-  const searchText = search.trim();
-  const term = searchText.toLocaleLowerCase('en-IN');
-  return visits.filter(visit =>
-    (!status || visit.status === status) &&
-    (!date || dayKey(visit.scheduledAt) === date) &&
-    (!term || visit.id === searchText || [visit.visitorName, visit.host, visit.purpose]
-      .some(value => value?.toLocaleLowerCase('en-IN').includes(term))),
-  );
 }
