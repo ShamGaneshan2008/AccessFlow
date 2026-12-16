@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="AccessFlow, a secure workspace for visitor requests, approvals and arrivals." />
   <meta name="theme-color" content="#f7f9fc" />
+  <script>
+    let savedTheme;
+    try { savedTheme = localStorage.getItem('accessflow-theme'); } catch { /* Storage can be disabled. */ }
+    const dark = savedTheme === 'dark' || (savedTheme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    if (dark) document.querySelector('meta[name="theme-color"]').content = '#0e1726';
+  </script>
   <link rel="icon" href="/accessflow.svg" type="image/svg+xml" />
   <title>AccessFlow · Visitor Management</title>
 </head>
