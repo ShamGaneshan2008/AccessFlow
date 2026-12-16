@@ -7,6 +7,7 @@ import {
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import { observeOperation } from '../lib/diagnostics';
+import { portalLogin, portalVerification } from '../lib/authPortals';
 
 export const watchSession = (onUser, onError) => onIdTokenChanged(auth, onUser, onError);
 export const verifiedClaim = async user => (await getIdTokenResult(user)).claims.email_verified === true;
@@ -29,8 +30,8 @@ export function verificationSentAt(uid) {
   catch { return 0; }
 }
 
-export async function requestVerification(user) {
-  await sendEmailVerification(user, returnTo('/verify-email'));
+export async function requestVerification(user, manager = false) {
+  await sendEmailVerification(user, returnTo(portalVerification(manager)));
   const sentAt = Date.now();
   try { sessionStorage.setItem(verificationKey(user.uid), String(sentAt)); }
   catch { /* Keep the in-memory cooldown when browser storage is unavailable. */ }
@@ -68,9 +69,9 @@ export async function refreshEmailStatus(user) {
   return (await getIdTokenResult(user, true)).claims.email_verified === true;
 }
 
-export async function requestReset(email) {
+export async function requestReset(email, manager = false) {
   try {
-    await sendPasswordResetEmail(auth, email.trim(), returnTo('/login'));
+    await sendPasswordResetEmail(auth, email.trim(), returnTo(portalLogin(manager)));
   } catch (error) {
     if (error.code !== 'auth/user-not-found') throw error;
   }
