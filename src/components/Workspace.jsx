@@ -1,13 +1,14 @@
 import { Suspense, useContext, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeftRight, Bell, CalendarClock, ClipboardList, LayoutDashboard, LogOut, Plus, ScanQrCode, Settings, ShieldAlert, ShieldCheck, UserRound,
+  ArrowLeftRight, BarChart3, Bell, CalendarCheck, CalendarClock, ChevronDown, ClipboardList, Clock3, DoorOpen, History,
+  LayoutDashboard, LogOut, Plus, ScanQrCode, Settings, ShieldAlert, ShieldCheck, UserRound,
 } from 'lucide-react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
-import { VisitsProvider } from '../context/VisitsContext';
+import { VisitsContext, VisitsProvider } from '../context/VisitsContext';
 import { authenticationMessage } from '../lib/errors';
 import { formatDashboardDate } from '../lib/time';
-import { limits } from '../services/visits';
+import { limits, subscribePendingCount } from '../services/visits';
 import { Brand, Feedback, Loading, PublicHeader } from './Common';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -79,20 +80,40 @@ function ProfileRecovery() {
   </section></main></>;
 }
 
+const overview = { path: '', label: 'Overview', icon: LayoutDashboard, end: true };
+const notifications = { path: '/notifications', label: 'Notifications', icon: Bell };
 const visitorNav = [
-  { path: '', label: 'Overview', icon: LayoutDashboard, end: true },
-  { path: '/new', label: 'New request', icon: Plus },
+  overview,
+  { path: '/new', label: 'New visit request', icon: Plus },
   { path: '/history', label: 'My visits', icon: ClipboardList },
-  { path: '/notifications', label: 'Notifications', icon: Bell },
 ];
 const adminNav = [
-  { path: '', label: 'Overview', icon: LayoutDashboard, end: true },
+  overview,
+  { path: '/pending', label: 'Pending requests', icon: Clock3 },
+  { path: '/approved', label: 'Approved visits', icon: CalendarCheck },
+  { path: '/inside', label: 'Visitors currently inside', icon: DoorOpen },
+  { path: '/history', label: 'Visit history', icon: History },
+  { path: '/insights', label: 'Analytics', icon: BarChart3 },
+];
+const demoAdminNav = [
+  overview,
   { path: '/visits', label: 'Visitor management', icon: ClipboardList },
   { path: '/passes', label: 'Validate pass', icon: ScanQrCode },
-  { path: '/notifications', label: 'Notifications', icon: Bell },
+  notifications,
 ];
 
-function WorkspaceSwitcher({ demo, accountRole, allowed, pending }) {
+function PendingCount({ separate }) {
+  const { visits, loading, error, fromCache } = useContext(VisitsContext);
+  const [count, setCount] = useState(null);
+  useEffect(() => {
+    if (separate) return subscribePendingCount(setCount);
+  }, [separate]);
+  const pending = separate ? count : loading || error || fromCache
+    ? null : visits.filter(visit => visit.status === 'pending' && !visit.syncing).length;
+  return <span className="nav-count" role="status" aria-label="Pending request count">{pending ?? '—'}</span>;
+}
+
+function WorkspaceSwitcher({ demo, accountRole }) {
   const dialog = useRef(null);
   const close = () => dialog.current.close();
   return <>
@@ -102,14 +123,12 @@ function WorkspaceSwitcher({ demo, accountRole, allowed, pending }) {
     <dialog ref={dialog} className="visit-dialog" aria-labelledby="workspace-switch-title">
       <section className="insight-content">
         <h2 id="workspace-switch-title">Switch workspace</h2>
-        {pending ? <p role="status">Checking demo access…</p> : allowed ? <>
-          <p>Both demo workspaces use the same demo visit records.</p>
-          <div className="action-buttons">
-            <Link className="button secondary" to="/demo/visitor" onClick={close}>Demo Visitor</Link>
-            <Link className="button primary" to="/demo/admin" onClick={close}>Demo Visitor Manager</Link>
-            {demo && <Link className="button secondary" to={`/${accountRole}`} onClick={close}>Return to workspace</Link>}
-          </div>
-        </> : <p>Ask the AccessFlow administrator to enable Demo Workspace access for your verified account.</p>}
+        <p>Both demo workspaces use the same demo visit records.</p>
+        <div className="action-buttons">
+          <Link className="button secondary" to="/demo/visitor" onClick={close}>Demo Visitor</Link>
+          <Link className="button primary" to="/demo/admin" onClick={close}>Demo Visitor Manager</Link>
+          {demo && <Link className="button secondary" to={`/${accountRole}`} onClick={close}>Return to your dashboard</Link>}
+        </div>
         <div className="dialog-actions"><button className="button secondary" type="button" onClick={close}>Close</button></div>
       </section>
     </dialog>
@@ -117,14 +136,16 @@ function WorkspaceSwitcher({ demo, accountRole, allowed, pending }) {
 }
 
 export function Workspace({ role, demo }) {
-  const { user, role: accountRole, profile, demoAllowed, demoPending, logout } = useContext(AuthContext);
+  const { user, role: accountRole, profile, demoAllowed, logout } = useContext(AuthContext);
   const { pathname, search } = useLocation();
   const [logoutError, setLogoutError] = useState('');
   const [signingOut, setSigningOut] = useState(false);
   const now = useClock();
   const admin = role === 'admin';
   const base = `${demo ? '/demo' : ''}/${role}`;
-  const nav = admin ? adminNav : visitorNav;
+  const nav = admin ? (demo ? demoAdminNav : adminNav) : demo ? [...visitorNav, notifications] : visitorNav;
+  const roleLabel = admin ? 'Visitor Manager' : 'Visitor';
+  const accountLabel = accountRole === 'admin' ? 'Visitor Manager' : 'Visitor';
   const RoleIcon = admin ? ShieldCheck : UserRound;
   const needsVisits = !/\/(new|settings|archive|passes)\/?$/i.test(pathname);
   const requestedReference = pathname.replace(/\/$/, '') === base + '/visits'
@@ -142,14 +163,14 @@ export function Workspace({ role, demo }) {
       <aside className="sidebar">
         <div className="sidebar-brand"><Brand to={base} /></div>
         <div className="workspace-role"><div className="role-icon"><RoleIcon aria-hidden="true" size={19} /></div><div>
-          <strong>{demo ? 'Demo Workspace' : admin ? 'Security workspace' : 'Visitor workspace'}</strong><span>{demo ? (admin ? 'Visitor Manager' : 'Visitor') : 'Visitor management'}</span>
+          <strong>{demo ? 'Demo Workspace' : roleLabel}</strong>{demo && <span>{roleLabel}</span>}
         </div></div>
-        <p className="nav-title">WORKSPACE</p>
         <nav className="side-nav" aria-label="Workspace">
-          {nav.map(({ path, icon: Icon, label, end }) => <NavLink key={path} to={base + path} end={end}>
+          {nav.map(({ path, icon: Icon, label, end }) => <NavLink key={path} to={base + path} end={end} aria-label={path === '/pending' ? label : undefined}>
             <Icon size={20} aria-hidden="true" />{label}
+            {path === '/pending' && <PendingCount key={String(!needsVisits || Boolean(reference))} separate={!needsVisits || Boolean(reference)} />}
           </NavLink>)}
-          {!demo && <NavLink to={base + '/settings'}><Settings size={20} aria-hidden="true" />Profile &amp; settings</NavLink>}
+          {!demo && <NavLink to={base + '/settings'}><Settings size={20} aria-hidden="true" />Profile and settings</NavLink>}
         </nav>
         {demoAllowed && <nav className="side-nav demo-nav" aria-label="Demo Workspace">
           {demo ? <>
@@ -165,10 +186,24 @@ export function Workspace({ role, demo }) {
           <div className="topbar-brand"><Brand to={base} /></div>
           <span className="topbar-date"><CalendarClock size={17} aria-hidden="true" />{formatDashboardDate(now)} <span className="timezone-pill">IST</span></span>
           <div className="account">
-            <WorkspaceSwitcher demo={demo} accountRole={accountRole} allowed={demoAllowed} pending={demoPending} />
+            {demoAllowed && demo && <WorkspaceSwitcher demo={demo} accountRole={accountRole} />}
             <ThemeToggle />
-            <span className="account-avatar" aria-hidden="true">{profile.displayName?.trim().charAt(0).toUpperCase() || 'A'}</span>
-            <div className="account-label"><strong>{profile.displayName || 'Account'}</strong><span>{admin ? (demo ? 'Visitor Manager' : 'Administrator') : 'Visitor'}</span></div>
+            <details className="account-menu">
+              <summary aria-label={`${accountLabel} account menu`}>
+                <span className="account-avatar" aria-hidden="true">{profile.displayName?.trim().charAt(0).toUpperCase() || 'A'}</span>
+                <span>{accountLabel}</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </summary>
+              <div className="account-menu-panel" onClick={event => {
+                if (event.target.closest('a')) event.currentTarget.closest('details').open = false;
+              }}>
+                <strong>{profile.displayName || 'Account'}</strong>
+                <span>{user.email}</span>
+                <span>{accountLabel}</span>
+                <Link to={`/${accountRole}/settings`}>Profile and settings</Link>
+                <Link to={base + '/notifications'}>Notifications</Link>
+              </div>
+            </details>
             <button type="button" className="button secondary signout-button" onClick={handleLogout} disabled={signingOut}>
               <LogOut size={16} aria-hidden="true" /><span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
             </button>
