@@ -4,6 +4,8 @@
 
 **Live application:** [acessflow-7474b.web.app](https://acessflow-7474b.web.app)
 
+[Two-account sign-in and visit walkthrough with screenshots](docs/SIGN_IN_AND_VISITS.md)
+
 AccessFlow replaces a paper visitor register with a shared workspace for visitors and security teams. Request a visit, review it, record arrival and departure, and keep its history synchronized through Firebase.
 
 ![AccessFlow administrator dashboard](docs/screenshots/admin-dashboard.png)
@@ -68,7 +70,7 @@ Prerequisites: Node.js 22.12+ (22.x) or 24.x, npm and Java 21+ for the Firestore
 
 1. Run `npm ci`.
 2. Run `npm run emulators` and leave that terminal open.
-3. Run `npm run seed:demo` in a second terminal. Save the generated local administrator password for this session only.
+3. Run `npm run seed:demo` in a second terminal. Save the generated Visitor and Visitor Manager credentials for this session. Three fictional pending requests are added to the emulator.
 4. Run `npm run dev:demo` in a third terminal and open the printed URL.
 5. Register a fictional visitor in one browser profile. Open the verification link printed by the Auth Emulator and select **Check verification** in AccessFlow. Sign in as the seeded, verified administrator in a separate browser profile. **Remember me** is needed if you want the same session in a separate tab.
 
