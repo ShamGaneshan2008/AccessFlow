@@ -623,6 +623,11 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
   await stage('one authorized visitor switches demo roles without changing production permissions', async () => {
     await visitor.goto(base + '/demo/admin/visits')
     await visitor.waitForURL('**/visitor')
+    await button(visitor, 'Switch workspace').click()
+    const switcher = visitor.getByRole('dialog', { name: 'Switch workspace' })
+    await switcher.getByText(/Ask the AccessFlow administrator/).waitFor()
+    assert.equal(await switcher.getByRole('link', { name: 'Demo Visitor Manager' }).count(), 0)
+    await button(switcher, 'Close').click()
     const authResult = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: visitorEmail, password: pw, returnSecureToken: true }),
@@ -641,7 +646,9 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     ]) {
       const started = performance.now()
       await visitor.setViewportSize(viewport)
-      await visitor.getByRole('link', { name: 'Open Demo Workspace' }).click()
+      await visitor.getByRole('link', { name: 'Open Demo Workspace' }).waitFor()
+      await button(visitor, 'Switch workspace').click()
+      await switcher.getByRole('link', { name: 'Demo Visitor', exact: true }).click()
       await visitor.getByRole('link', { name: 'New request', exact: true }).click()
       await labels(visitor, 'Host or department').fill('Demo Reception')
       const purpose = 'Demo campus visit ' + layout
@@ -649,7 +656,8 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await labels(visitor, 'Requested date and time').fill(nextVisitTime(new Date(Date.now() + (layout === 'mobile' ? 45 : 60) * 60_000)))
       await button(visitor, 'Submit request').click()
       await status(row(visitor, purpose), 'Pending')
-      await visitor.getByRole('link', { name: 'Demo Visitor Manager', exact: true }).click()
+      await button(visitor, 'Switch workspace').click()
+      await switcher.getByRole('link', { name: 'Demo Visitor Manager', exact: true }).click()
       await visitor.getByRole('link', { name: 'Visitor management', exact: true }).click()
       await confirm(visitor, row(visitor, purpose), 'Approve')
       await visitor.getByRole('link', { name: 'Demo Visitor', exact: true }).click()
