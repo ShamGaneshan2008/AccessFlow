@@ -4,34 +4,36 @@ import { limits } from '../lib/validation';
 import { transitions } from '../lib/visitLifecycle';
 import { observeOperation } from '../lib/diagnostics';
 import { auditRef, recordAudit } from './audit';
+import { visitCollection } from './visits';
 
-export async function changeVisitStatus(id, nextStatus, user, reason, operationId) {
-  const ref = doc(db, 'visits', id);
+export async function changeVisitStatus(visit, nextStatus, user, role, reason, operationId, demo) {
+  const ref = doc(db, visitCollection(demo), visit.id);
+  const previousStatus = visit.status;
   const rejectionReason = reason.trim();
   if (rejectionReason.length > limits.rejectionReason) {
     throw Object.assign(new Error('The rejection reason is too long.'), { code: 'accessflow/invalid-details' });
   }
+  const staleVisit = () => Object.assign(new Error('The visit has already changed.'), { code: 'accessflow/stale-visit' });
+  if (!transitions[role]?.[previousStatus]?.includes(nextStatus)) throw staleVisit();
+
   await observeOperation('Visit status update', () => runTransaction(db, async transaction => {
     const existing = await transaction.get(ref);
-    const visit = existing.data();
-    if (visit && visit.status !== nextStatus &&
-        (transitions.visitor[visit.status]?.includes(nextStatus) || transitions.admin[visit.status]?.includes(nextStatus))) {
-      const update = { status: nextStatus, updatedAt: serverTimestamp() };
-      if (nextStatus === 'approved' || nextStatus === 'rejected') {
-        update.reviewedBy = user.uid;
-        update.reviewedAt = serverTimestamp();
-        if (nextStatus === 'rejected') update.rejectionReason = rejectionReason;
-      }
-      if (nextStatus === 'checked_in') update.checkedInAt = serverTimestamp();
-      if (nextStatus === 'checked_out') update.checkedOutAt = serverTimestamp();
-      transaction.update(ref, update);
-      recordAudit(transaction, ref, user.uid, visit.status, nextStatus, operationId);
-      return;
-    }
-    if (visit && Object.values(transitions).some(states => Object.values(states).some(targets => targets.includes(nextStatus)))) {
+    if (!existing.exists()) throw staleVisit();
+    if (existing.get('status') !== previousStatus) {
       const event = (await transaction.get(auditRef(ref, nextStatus))).data();
-      if (event?.actorId === user.uid && event.operationId === operationId) return;
+      if (event?.actorId === user.uid && event.operationId === operationId && event.previousStatus === previousStatus) return;
+      throw staleVisit();
     }
-    throw Object.assign(new Error('The visit has already changed.'), { code: 'accessflow/stale-visit' });
+
+    const update = { status: nextStatus, updatedAt: serverTimestamp() };
+    if (nextStatus === 'approved' || nextStatus === 'rejected') {
+      update.reviewedBy = user.uid;
+      update.reviewedAt = serverTimestamp();
+      update.rejectionReason = nextStatus === 'rejected' ? rejectionReason : '';
+    }
+    if (nextStatus === 'checked_in') update.checkedInAt = serverTimestamp();
+    if (nextStatus === 'checked_out') update.checkedOutAt = serverTimestamp();
+    transaction.update(ref, update);
+    recordAudit(transaction, ref, user.uid, previousStatus, nextStatus, operationId);
   }, { maxAttempts: 4 }));
 }
