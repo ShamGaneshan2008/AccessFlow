@@ -234,7 +234,7 @@ export function AdminDashboard() {
 
 const terminalStatuses = ['checked_out', 'rejected', 'cancelled', 'expired'];
 const queues = {
-  pending: { title: 'Pending requests', description: 'Accept or decline incoming visit requests.', empty: 'No pending requests' },
+  pending: { title: 'Pending visit requests', description: 'Accept or decline incoming visit requests.', empty: 'No pending requests' },
   approved: { title: 'Approved visits', description: 'Check visitors in when they arrive.', empty: 'No visitors awaiting check-in' },
   checked_in: { title: 'Visitors currently inside', description: 'Check visitors out when they leave.', empty: 'No visitors currently inside' },
   history: { title: 'Visit history', description: 'Find completed visits and other closed requests.', empty: 'No past visits' },
