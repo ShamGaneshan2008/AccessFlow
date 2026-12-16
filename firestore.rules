@@ -25,12 +25,33 @@ service cloud.firestore {
       return value is string && value.size() <= maxLength;
     }
 
-    function visitPath(visitId) {
-      return /databases/$(database)/documents/visits/$(visitId);
+    function demoMember(uid) {
+      return isSelf(uid)
+        && get(/databases/$(database)/documents/demoWorkspaces/$(request.auth.uid)).data.enabled == true;
     }
 
-    function slotPath(uid, time) {
-      return /databases/$(database)/documents/visitSlots/$(uid)/minutes/$(string(time.toMillis()));
+    function visitPath(visits, visitId) {
+      return /databases/$(database)/documents/$(visits)/$(visitId);
+    }
+
+    function slotPath(slots, uid, time) {
+      return /databases/$(database)/documents/$(slots)/$(uid)/minutes/$(string(time.toMillis()));
+    }
+
+    match /demoWorkspaces/{uid} {
+      // A trusted administrator grants access by Firebase UID.
+      allow get: if isSelf(uid);
+
+      match /notificationReads/{notificationId} {
+        allow get, list: if demoMember(uid);
+        allow create: if demoMember(uid) && validNotificationRead(notificationId);
+      }
+    }
+
+    function validNotificationRead(id) {
+      return id.matches('[A-Za-z0-9_-]{1,128}')
+        && request.resource.data.keys().hasOnly(['readAt'])
+        && request.resource.data.readAt == request.time;
     }
 
     match /users/{uid} {
@@ -56,24 +77,45 @@ service cloud.firestore {
       match /notificationReads/{notificationId} {
         allow get, list: if isSelf(uid) && (hasRole('visitor') || hasRole('admin'));
         allow create: if isSelf(uid) && (hasRole('visitor') || hasRole('admin'))
-          && notificationId.matches('[A-Za-z0-9_-]{1,128}')
-          && request.resource.data.keys().hasOnly(['readAt'])
-          && request.resource.data.readAt == request.time;
+          && validNotificationRead(notificationId);
       }
     }
 
-    match /visits/{visitId} {
-      allow get, list: if isSelf(resource.data.visitorId) || hasRole('admin');
-      allow create: if hasRole('visitor') && validNewVisit(request.resource.data)
-        && getAfter(slotPath(request.auth.uid, request.resource.data.scheduledAt)).data.visitId == visitId
+    match /{visits}/{visitId} {
+      allow get, list: if canReadVisit(resource.data.visitorId);
+      allow create: if canRequest(request.resource.data.visitorId) && validNewVisit(request.resource.data)
+        && reservedNewSlot(request.resource.data.scheduledAt)
         && audited('pending');
       allow update: if validUpdateTime()
-        && (ownerCancellation() || (hasRole('admin') && adminTransition()))
+        && ((canRequest(resource.data.visitorId) && ownerCancellation())
+          || (canManage(resource.data.visitorId) && adminTransition()))
         && audited(request.resource.data.status);
 
+      function canRequest(uid) {
+        return (visits == 'visits' && isSelf(uid) && hasRole('visitor'))
+          || (visits == 'demoVisits' && demoMember(uid));
+      }
+
+      function canManage(uid) {
+        return (visits == 'visits' && hasRole('admin'))
+          || (visits == 'demoVisits' && demoMember(uid));
+      }
+
+      function canReadVisit(uid) {
+        return (visits == 'visits' && (isSelf(uid) || hasRole('admin')))
+          || (visits == 'demoVisits' && demoMember(uid));
+      }
+
+      function reservedNewSlot(time) {
+        let slots = visits == 'visits' ? 'visitSlots' : 'demoVisitSlots';
+        let slot = slotPath(slots, request.auth.uid, time);
+        return !exists(slot) && getAfter(slot).data.visitId == visitId;
+      }
+
       function audited(status) {
-        let event = getAfter(/databases/$(database)/documents/visits/$(visitId)/audit/$(status)).data;
-        return event.occurredAt == request.time && event.actorId == request.auth.uid;
+        let path = /databases/$(database)/documents/$(visits)/$(visitId)/audit/$(status);
+        let event = getAfter(path).data;
+        return !exists(path) && event.occurredAt == request.time && event.actorId == request.auth.uid;
       }
 
       function validNewVisit(visit) {
@@ -114,9 +156,7 @@ service cloud.firestore {
       }
 
       function ownerCancellation() {
-        return isSelf(resource.data.visitorId)
-          && hasRole('visitor')
-          && resource.data.status in ['pending', 'approved']
+        return resource.data.status in ['pending', 'approved']
           && request.resource.data.status == 'cancelled'
           && changedOnly(['status', 'updatedAt']);
       }
@@ -152,32 +192,42 @@ service cloud.firestore {
       }
 
       match /audit/{status} {
-        allow get: if hasRole('admin') || isSelf(get(visitPath(visitId)).data.visitorId);
-        allow list: if hasRole('admin');
+        allow get: if (visits == 'visits' && hasRole('admin'))
+          || canReadVisit(get(visitPath(visits, visitId)).data.visitorId);
+        allow list: if (visits == 'visits' && hasRole('admin'))
+          || (visits == 'demoVisits' && demoMember(get(visitPath(visits, visitId)).data.visitorId));
         allow create: if signedIn() && validAudit(request.resource.data);
 
         function validAudit(event) {
-          let visit = getAfter(visitPath(visitId)).data;
+          let path = visitPath(visits, visitId);
+          let visit = getAfter(path).data;
           let keys = ['actorId', 'visitId', 'previousStatus', 'status', 'operationId', 'occurredAt'];
           return event.keys().hasAll(keys) && event.keys().hasOnly(keys)
             && event.actorId == request.auth.uid && event.visitId == visitId && event.status == status
-            && event.operationId is string && event.operationId.matches('[a-f0-9-]{36}')
+            && event.operationId is string
+            && event.operationId.matches('[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}')
             && event.occurredAt == request.time && visit.updatedAt == request.time && visit.status == status
             && (status == 'pending'
-              ? !exists(visitPath(visitId)) && event.previousStatus == null
-              : get(visitPath(visitId)).data.status == event.previousStatus && event.previousStatus != status);
+              ? canRequest(visit.visitorId) && !exists(path) && event.previousStatus == null
+              : (status == 'cancelled' ? canRequest(visit.visitorId) : canManage(visit.visitorId))
+                && get(path).data.status == event.previousStatus && event.previousStatus != status);
         }
       }
     }
 
-    match /visitSlots/{uid}/minutes/{minute} {
-      allow get: if isSelf(uid);
-      allow create: if isSelf(uid) && validSlot(request.resource.data);
+    match /{slots}/{uid}/minutes/{minute} {
+      allow get: if (slots == 'visitSlots' && isSelf(uid))
+        || (slots == 'demoVisitSlots' && demoMember(uid));
+      allow create: if ((slots == 'visitSlots' && isSelf(uid) && hasRole('visitor'))
+        || (slots == 'demoVisitSlots' && demoMember(uid))) && validSlot(request.resource.data);
 
       function validSlot(slot) {
-        let visit = getAfter(visitPath(slot.visitId)).data;
+        let visits = slots == 'visitSlots' ? 'visits' : 'demoVisits';
+        let path = visitPath(visits, slot.visitId);
+        let visit = getAfter(path).data;
         return slot.keys().hasOnly(['visitId'])
           && slot.visitId is string && slot.visitId.matches('[A-Za-z0-9]{20}')
+          && !exists(path)
           && visit.visitorId == uid && visit.schemaVersion == 2
           && visit.createdAt == request.time
           && minute == string(visit.scheduledAt.toMillis());
