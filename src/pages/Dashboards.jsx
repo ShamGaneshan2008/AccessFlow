@@ -201,12 +201,14 @@ export function NewVisit() {
 
 export function AdminDashboard() {
   const { visits, error, loading } = useContext(VisitsContext);
-  const { now, base } = useOutletContext();
+  const { now, base, demo } = useOutletContext();
   const counts = loading || error ? null : visitMetrics(visits, dayKey(now));
   const activity = recentActivity(visits);
+  const pending = visits.filter(visit => visit.status === 'pending');
+  const queuePath = base + (demo ? '/visits' : '/pending');
   return <>
-    <PageHeader eyebrow="SECURITY OVERVIEW" title="Visitor operations" description="Review requests, monitor occupancy, and track arrivals and departures." action={
-      <Link className="button primary" to={base + '/visits'}><ClipboardList size={18} aria-hidden="true" />Manage visits</Link>
+    <PageHeader eyebrow="VISITOR MANAGER" title="Visitor operations" description="Review requests, monitor occupancy, and track arrivals and departures." action={
+      <Link className="button primary" to={queuePath}><ClipboardList size={18} aria-hidden="true" />View pending requests</Link>
     } />
     <div className="metric-grid" aria-label="Visitor statistics">
       <Metric icon={CalendarDays} tone="blue" label="Requests today" count={counts?.requested} detail="Scheduled for today, IST" />
@@ -214,13 +216,13 @@ export function AdminDashboard() {
       <Metric icon={DoorOpen} tone="green" label="Currently inside" count={counts?.inside} detail="Checked in, all dates" />
       <Metric icon={CheckCircle2} tone="violet" label="Completed today" count={counts?.completed} detail="Checked out today, IST" />
     </div>
+    <RecordPanel title="Pending requests" description="Incoming visits waiting for your decision."
+      next={<Link className="text-button panel-link" to={queuePath}>View queue <ArrowRight size={16} aria-hidden="true" /></Link>}>
+      <VisitTable visits={pending.slice(0, 8)} admin emptyTitle="No pending requests" emptyText="New visitor requests appear here." />
+    </RecordPanel>
     <p><Link className="text-button" to={base + '/insights'}>Operations insights <ArrowRight size={16} aria-hidden="true" /></Link></p>
     <RecordPanel title="Visitor traffic" description="Arrivals and departures over the last seven days, including today (IST).">
       <TrafficChart now={now} />
-    </RecordPanel>
-    <RecordPanel title="Recent requests" description="Your latest visit requests, newest first."
-      next={<Link className="text-button panel-link" to={base + '/visits'}>View all visits <ArrowRight size={16} aria-hidden="true" /></Link>}>
-      <VisitTable visits={visits.slice(0, 8)} admin emptyTitle="No visit requests yet" emptyText="Visitor requests will appear here as soon as they’re submitted." />
     </RecordPanel>
     <RecordPanel title="Recent activity" description="The latest requests, decisions, arrivals and departures.">
       {loading ? <p className="activity-message" role="status">Loading activity…</p> : error ? <p className="activity-message">Activity is unavailable until records reconnect.</p> : activity.length ? <ol className="activity-list">
@@ -230,7 +232,16 @@ export function AdminDashboard() {
   </>;
 }
 
-export function ManageVisits() {
+const terminalStatuses = ['checked_out', 'rejected', 'cancelled', 'expired'];
+const queues = {
+  pending: { title: 'Pending requests', description: 'Accept or decline incoming visit requests.', empty: 'No pending requests' },
+  approved: { title: 'Approved visits', description: 'Check visitors in when they arrive.', empty: 'No visitors awaiting check-in' },
+  checked_in: { title: 'Visitors currently inside', description: 'Check visitors out when they leave.', empty: 'No visitors currently inside' },
+  history: { title: 'Visit history', description: 'Find completed visits and other closed requests.', empty: 'No past visits' },
+  all: { title: 'Visitor management', description: 'Search the complete visit record.', empty: 'No visit requests yet' },
+};
+
+export function ManageVisits({ queue = 'all' }) {
   const { base } = useOutletContext();
   const { visits, loading, error, fromCache } = useContext(VisitsContext);
   const [params, setParams] = useSearchParams();
@@ -243,33 +254,38 @@ export function ManageVisits() {
     if (params.has('reference')) setParams({}, { replace: true });
   }
   const active = status || date || search.trim();
-  const filtered = useMemo(() => filterVisits(visits, status, date, search), [visits, status, date, search]);
+  const records = useMemo(() => queue === 'all' ? visits : visits.filter(visit =>
+    queue === 'history' ? terminalStatuses.includes(visit.status) : visit.status === queue), [visits, queue]);
+  const filtered = useMemo(() => filterVisits(records, status, date, search), [records, status, date, search]);
+  const view = queues[queue];
+  const showStatusFilter = queue === 'all' || queue === 'history';
   function clear() {
     setStatus('');
     setDate('');
     setSearch('');
   }
   return <>
-    <PageHeader eyebrow="SECURITY WORKSPACE" title="Visitor management" description="Review requests, check visitors in and out, and search the complete record." action={<div className="action-buttons">
-      <Link className="button secondary" to={base + '/archive'}>Browse archive</Link>
+    <PageHeader eyebrow="VISITOR MANAGER" title={view.title} description={view.description} action={<div className="action-buttons">
+      {(queue === 'all' || queue === 'history') && <Link className="button secondary" to={base + '/archive'}>Browse archive</Link>}
+      {queue === 'approved' && <Link className="button secondary" to={base + '/passes'}>Validate pass</Link>}
       <button type="button" className="button secondary" disabled={loading || Boolean(error) || fromCache || filtered.length === 0} onClick={() => downloadVisitsCsv(filtered.filter(visit => !visit.syncing), `accessflow-visits-${dayKey(new Date())}.csv`)}><Download size={17} aria-hidden />Export CSV</button>
     </div>} />
-    <RecordPanel title="All visits" description="Manage requests from approval through check-out.">
-      <div className="filter-bar">
+    <section className="record-panel" aria-label={view.title}>
+      <div className={`filter-bar${showStatusFilter ? '' : ' queue-filters'}`}>
         <label className="search-field">Search visits
           <div className="input-with-icon"><Search size={18} aria-hidden="true" /><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, host, purpose or pass reference" /></div>
         </label>
-        <label>Status<select value={status} onChange={event => setStatus(event.target.value)}>
+        {showStatusFilter && <label>Status<select value={status} onChange={event => setStatus(event.target.value)}>
           <option value="">All statuses</option>
-          {Object.entries(statusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-        </select></label>
+          {(queue === 'history' ? terminalStatuses : Object.keys(statusLabels)).map(value => <option value={value} key={value}>{statusLabels[value]}</option>)}
+        </select></label>}
         <label>Scheduled date (IST)<input type="date" value={date} onChange={event => setDate(event.target.value)} /></label>
         <button type="button" className="button secondary" onClick={clear} disabled={!active}>Clear filters</button>
       </div>
-      {!loading && !error && <p className="record-count" role="status">{filtered.length} {filtered.length === 1 ? 'visit' : 'visits'}{active ? ` of ${visits.length}` : ''}</p>}
-      <VisitTable visits={filtered} admin emptyTitle={active ? 'No matching visits' : 'No visit requests yet'}
-        emptyText={active ? 'Try a different search, status, or date.' : 'When a visitor submits a request, it will appear here.'}
+      {!loading && !error && <p className="record-count" role="status">{filtered.length} {filtered.length === 1 ? 'visit' : 'visits'}{active ? ` of ${records.length}` : ''}</p>}
+      <VisitTable visits={filtered} admin allowActions={queue !== 'history'} emptyTitle={active ? 'No matching visits' : view.empty}
+        emptyText={active ? 'Try a different search, status, or date.' : ''}
         emptyAction={active ? <button type="button" className="button secondary" onClick={clear}>Clear filters</button> : null} />
-    </RecordPanel>
+    </section>
   </>;
 }
