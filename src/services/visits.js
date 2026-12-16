@@ -32,6 +32,13 @@ export function subscribeVisits(uid, role, demo, reference, onData, onError) {
   }, onError);
 }
 
+export function subscribePendingCount(onCount) {
+  const pending = query(collection(db, visitCollection(false)), where('status', '==', 'pending'));
+  return onSnapshot(pending, { includeMetadataChanges: true }, snapshot => {
+    onCount(snapshot.metadata.fromCache ? null : snapshot.size);
+  }, () => onCount(null));
+}
+
 export function createVisit(uid, values, demo) {
   const fields = visitFields(values);
   const millis = asDate(values.scheduledAt)?.getTime();
