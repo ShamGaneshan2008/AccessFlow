@@ -1,14 +1,26 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import { formatStamp } from '../lib/time';
 import { canShowPass } from '../lib/visitViews';
-import { StatusBadge } from './Common';
+import { Feedback, StatusBadge } from './Common';
+import { createPassImage, downloadPass } from '../services/passFiles';
 
-export function VisitorPass({ visit, fromCache, onClose }) {
+export function VisitorPass({ visit, fromCache, demo, onClose }) {
   const dialog = useRef(null);
   const closeButton = useRef(null);
   const available = canShowPass(visit, fromCache);
+  const [image, setImage] = useState('');
+  const [error, setError] = useState('');
+  const id = visit?.id;
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    createPassImage(id, demo).then(url => { if (active) setImage(url); }, () => {
+      if (active) setError('Could not generate the QR code. Present the visit reference at reception.');
+    });
+    return () => { active = false; };
+  }, [id, demo]);
   useEffect(() => {
     const element = dialog.current;
     element.showModal();
@@ -28,11 +40,16 @@ export function VisitorPass({ visit, fromCache, onClose }) {
           <div><dt>Scheduled (IST)</dt><dd>{formatStamp(visit.scheduledAt)}</dd></div>
           <div><dt>Pass reference</dt><dd><code>{visit.id}</code></dd></div>
         </dl>
-        <p>Present this reference at reception. Security verifies your record before entry.</p>
+        {image && <img className="pass-qr" src={image} alt="Visitor pass QR code" width="152" height="152" />}
+        {error && <Feedback>{error}</Feedback>}
+        <p>Present the QR code or visit reference at reception. The manager checks the current record before entry.</p>
       </div>
     </> : <p className="pass-details" role="status">This pass is unavailable. Check your latest visit status and connection.</p>}
     <footer className="dialog-actions">
       <button ref={closeButton} className="button secondary" type="button" onClick={onClose}>Close</button>
+      {available && image && <button className="button secondary" type="button"
+        onClick={() => downloadPass(visit, demo).catch(() => setError('Could not download the pass. Try printing it instead.'))}>
+        <Download size={17} aria-hidden="true" />Download pass</button>}
       {available && <button className="button primary" type="button" onClick={() => window.print()}><Printer size={17} aria-hidden="true" />Print pass</button>}
     </footer>
   </dialog>, document.body);
