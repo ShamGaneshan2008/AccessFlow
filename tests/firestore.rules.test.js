@@ -285,7 +285,15 @@ test('owner can cancel pending request, but cannot change visitor details or rea
 
 test('another visitor cannot cancel a request, and owner cannot perform admin actions', async () => {
   await assertFails(updateDoc(visitRef(actor(bob)), { status: 'cancelled', updatedAt: serverTimestamp() }));
-  await assertFails(updateDoc(visitRef(actor(alice)), review()));
+  for (const status of ['approved', 'rejected']) {
+    await assertFails(change(visitRef(actor(alice)), alice, 'pending', review(status, { reviewedBy: alice })));
+  }
+});
+
+test('verified manager email does not grant permissions to a different Firebase UID', async () => {
+  const db = env.authenticatedContext(alice, { email: exampleEmail(admin), email_verified: true }).firestore();
+  await assertFails(getDocs(collection(db, 'visits')));
+  await assertFails(change(visitRef(db), alice, 'pending', review('approved', { reviewedBy: alice })));
 });
 
 test('admin transaction can approve, check in and check out; owner sees server audit timestamps', async () => {
