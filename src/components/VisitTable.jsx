@@ -17,8 +17,8 @@ const actions = {
   approved: { label: 'Accept visit', title: 'Accept visit?', success: 'Visit approved.', description: 'The visitor will see the approval and can open their pass.', icon: Check },
   rejected: { label: 'Decline visit', title: 'Decline visit?', success: 'Visit rejected.', description: 'The visitor will see the rejection and any reason you provide.', icon: X, danger: true },
   cancelled: { label: 'Cancel request', title: 'Cancel this request?', success: 'Visit request cancelled.', description: 'The visit will stay in your history. Any approval and visitor pass will end.', icon: X, danger: true },
-  checked_in: { label: 'Check in', title: 'Check in visitor?', success: 'Visitor checked in.', description: 'This records the current time as their arrival and adds them to on-site occupancy.', icon: ArrowDownToLine },
-  checked_out: { label: 'Check out', title: 'Check out visitor?', success: 'Visitor checked out.', description: 'This records the current time as their departure and removes them from on-site occupancy.', icon: ArrowUpFromLine },
+  checked_in: { label: 'Check In', title: 'Check in visitor?', success: 'Visitor checked in.', description: 'This records the current time as their arrival and adds them to on-site occupancy.', icon: ArrowDownToLine },
+  checked_out: { label: 'Check Out', title: 'Check out visitor?', success: 'Visitor checked out.', description: 'This records the current time as their departure and removes them from on-site occupancy.', icon: ArrowUpFromLine },
   expired: { label: 'Mark expired', title: 'Mark the approval expired?', success: 'Approval marked expired.', description: 'The scheduled time and arrival grace period have passed. Mark this visit as a no-show.', icon: Clock3 },
 };
 
