@@ -7,6 +7,7 @@ import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import { VisitsContext, VisitsProvider } from '../context/VisitsContext';
 import { authenticationMessage } from '../lib/errors';
+import { portalLogin, portalVerification } from '../lib/authPortals';
 import { formatDashboardDate } from '../lib/time';
 import { limits, subscribePendingCount } from '../services/visits';
 import { Brand, Feedback, Loading, PublicHeader } from './Common';
@@ -29,9 +30,9 @@ export function useClock() {
 export function Guard({ role, demo }) {
   const auth = useContext(AuthContext);
   if (auth.loading) return <><PublicHeader /><main id="main"><Loading>Checking your session…</Loading></main></>;
-  if (auth.user && !auth.verified) return <Navigate replace to="/verify-email" />;
+  if (auth.user && !auth.verified) return <Navigate replace to={portalVerification(!demo && role === 'admin')} />;
   if (auth.error || (auth.user && !auth.role)) return <ProfileRecovery />;
-  if (!auth.user) return <Navigate replace to="/login" />;
+  if (!auth.user) return <Navigate replace to={demo ? '/login' : portalLogin(role === 'admin')} />;
   if (demo) {
     if (auth.demoPending) return <><PublicHeader /><main id="main"><Loading>Checking demo access…</Loading></main></>;
     return auth.demoAllowed ? <Outlet /> : <Navigate replace to={`/${auth.role}`} />;
