@@ -86,3 +86,17 @@ If the project has multiple Hosting sites or already serves another application,
 2. In the default Firestore database, create `demoWorkspaces/{uid}` with the boolean field `enabled` set to `true`. Use an administrator account in the Firebase console. The web client cannot grant or change this access.
 3. Sign in to AccessFlow with the authorized account. Use **Open Demo Workspace** in the sidebar, then select **Demo Visitor** to submit a request or **Demo Visitor Manager** to approve it and record arrival and departure.
 4. Set `enabled` to `false` to revoke access. Revocation preserves demo records and leaves the account's production permissions intact.
+
+## V3 release and rollback
+
+- Run lint, the production build, unit tests, Firestore emulator tests and the browser suite before deploying. Record the tested Git commit and the current Hosting release. Check the target's Auth providers, authorized domains, and billing state.
+- Deploy `firestore:rules,firestore:indexes,hosting` to `acessflow-7474b` on Spark. Preserve every existing production index. V3 adds an optional expected-duration field on new visits and private alert documents. Older visits remain readable and their recorded lifecycle fields remain intact.
+- Test the live registration and email delivery with a controlled mailbox. Use a separate nonexistent address to confirm that direct workspace URLs and protected Firestore reads and writes are denied. Confirm real Google sign-in and password-reset email delivery independently of emulator tests.
+- Confirm that the live site can run the demo workflow using an administrator-granted account. Submit, approve, download the pass, validate it, check in, verify a second scan is rejected, then check out and verify the timeline and analytics CSV.
+- If Hosting needs a rollback, select a recorded, verified-email-compatible release in the Firebase Hosting release history or rebuild and redeploy a tested compatible commit. Keep the verified-email Firestore rules in place. If a rules regression needs a rule rollback, deploy a reviewed, emulator-tested rules file that still requires verified email. Never restore pre-verification rules. Leave Firestore collections and indexes in place.
+
+## Notification and pass behavior
+
+- Request, review, arrival and departure notifications use persisted Firestore lifecycle timestamps. Read receipts and time-based alerts are separate Firestore records scoped to the signed-in account and workspace. Recent detected alerts remain visible after the underlying condition clears.
+- The notification centre records time-based alerts while it is open and connected. It has no background scheduler, push notifications or email delivery. It may miss a transient conflict or reminder that begins and ends while the page is closed.
+- A pass QR contains only a version, workspace scope and opaque Firestore visit identifier. Managers validate the current record and confirm check-in online. Camera access needs browser permission and a compatible device. QR image upload and manual reference entry are available on the same screen.
