@@ -1,6 +1,6 @@
 import { Suspense, useContext, useEffect, useState } from 'react';
 import {
-  Bell, CalendarClock, ClipboardList, LayoutDashboard, LogOut, Plus, Settings, ShieldAlert, ShieldCheck, UserRound,
+  Bell, CalendarClock, ClipboardList, LayoutDashboard, LogOut, Plus, ScanQrCode, Settings, ShieldAlert, ShieldCheck, UserRound,
 } from 'lucide-react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
@@ -88,6 +88,7 @@ const visitorNav = [
 const adminNav = [
   { path: '', label: 'Overview', icon: LayoutDashboard, end: true },
   { path: '/visits', label: 'Visitor management', icon: ClipboardList },
+  { path: '/passes', label: 'Validate pass', icon: ScanQrCode },
   { path: '/notifications', label: 'Notifications', icon: Bell },
 ];
 
@@ -101,7 +102,7 @@ export function Workspace({ role, demo }) {
   const base = `${demo ? '/demo' : ''}/${role}`;
   const nav = admin ? adminNav : visitorNav;
   const RoleIcon = admin ? ShieldCheck : UserRound;
-  const needsVisits = !/\/(new|settings|archive)\/?$/i.test(pathname);
+  const needsVisits = !/\/(new|settings|archive|passes)\/?$/i.test(pathname);
   async function handleLogout() {
     setSigningOut(true);
     setLogoutError('');
