@@ -79,3 +79,10 @@ If the project has multiple Hosting sites or already serves another application,
 - Refresh `/visitor/history` and `/admin/visits`, sign out and confirm protected pages require sign-in. Confirm another visitor cannot see the original visitor's records.
 - Inspect browser console/network failures and the mobile layout. Review Firebase Authentication's authorized domains for the chosen Hosting/custom domain if sign-in fails.
 - Keep the README's public URL and verification record current after successful releases.
+
+## Authorize a demo workspace
+
+1. In Firebase Authentication, look up the intended account and confirm its email is verified. Copy its Firebase UID.
+2. In the default Firestore database, create `demoWorkspaces/{uid}` with the boolean field `enabled` set to `true`. Use an administrator account in the Firebase console. The web client cannot grant or change this access.
+3. Sign in to AccessFlow with the authorized account. Use **Open Demo Workspace** in the sidebar, then select **Demo Visitor** to submit a request or **Demo Visitor Manager** to approve it and record arrival and departure.
+4. Set `enabled` to `false` to revoke access. Revocation preserves demo records and leaves the account's production permissions intact.
