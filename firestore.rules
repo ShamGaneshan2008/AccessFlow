@@ -143,7 +143,7 @@ service cloud.firestore {
       }
 
       function canReadVisit(uid) {
-        return (visits == 'visits' && (isSelf(uid) || hasRole('admin')))
+        return (visits == 'visits' && ((isSelf(uid) && hasRole('visitor')) || hasRole('admin')))
           || (visits == 'demoVisits' && demoMember(uid));
       }
 
@@ -235,9 +235,7 @@ service cloud.firestore {
       }
 
       match /audit/{status} {
-        allow get: if (visits == 'visits' && hasRole('admin'))
-          || canReadVisit(get(visitPath(visits, visitId)).data.visitorId);
-        allow list: if (visits == 'visits' && hasRole('admin'))
+        allow get, list: if (visits == 'visits' && hasRole('admin'))
           || canReadVisit(get(visitPath(visits, visitId)).data.visitorId);
         allow create: if signedIn() && validAudit(request.resource.data);
 
@@ -259,7 +257,7 @@ service cloud.firestore {
     }
 
     match /{slots}/{uid}/minutes/{minute} {
-      allow get: if (slots == 'visitSlots' && isSelf(uid))
+      allow get: if (slots == 'visitSlots' && isSelf(uid) && hasRole('visitor'))
         || (slots == 'demoVisitSlots' && demoMember(uid));
       allow create: if ((slots == 'visitSlots' && isSelf(uid) && hasRole('visitor'))
         || (slots == 'demoVisitSlots' && demoMember(uid))) && validSlot(request.resource.data);
