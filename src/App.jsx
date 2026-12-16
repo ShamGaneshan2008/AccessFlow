@@ -1,9 +1,9 @@
 import { lazy } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { Guard, Workspace } from './components/Workspace';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { AuthPage, Landing, MissingPage, SetupRequired } from './pages/Public';
+import { AuthPage, Landing, MissingPage, PortalSelection, SetupRequired } from './pages/Public';
 import { firebaseSetupError, usingEmulators } from './lib/firebase';
 import { Settings } from './pages/Settings';
 import { EmailAction, ForgotPassword, VerifyEmail } from './pages/EmailActions';
@@ -17,6 +17,13 @@ const ManageVisits = lazy(() => import('./pages/Dashboards').then(module => ({ d
 const NewVisit = lazy(() => import('./pages/Dashboards').then(module => ({ default: module.NewVisit })));
 const VisitHistory = lazy(() => import('./pages/Dashboards').then(module => ({ default: module.VisitHistory })));
 const VisitorDashboard = lazy(() => import('./pages/Dashboards').then(module => ({ default: module.VisitorDashboard })));
+
+function LoginEntry() {
+  const [params] = useSearchParams();
+  return params.get('mode') === 'register'
+    ? <Navigate to="/visitor/login?mode=register" replace />
+    : <PortalSelection />;
+}
 
 function workspaceRoutes(role, demo = false) {
   const admin = role === 'admin';
@@ -51,8 +58,10 @@ export default function App() {
     {firebaseSetupError ? <SetupRequired message={firebaseSetupError} /> : <AuthProvider>
       <Routes>
         <Route index element={<Landing />} />
-        <Route path="login" element={<AuthPage />} />
-        <Route path="register" element={<Navigate to="/login?mode=register" replace />} />
+        <Route path="login" element={<LoginEntry />} />
+        <Route path="visitor/login" element={<AuthPage key="visitor" />} />
+        <Route path="manager/login" element={<AuthPage key="manager" manager />} />
+        <Route path="register" element={<Navigate to="/visitor/login?mode=register" replace />} />
         <Route path="forgot-password" element={<ForgotPassword />} />
         <Route path="verify-email" element={<VerifyEmail />} />
         <Route path="auth/action" element={<EmailAction />} />
