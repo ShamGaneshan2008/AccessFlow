@@ -13,6 +13,25 @@ const Notifications = lazy(() => import('./pages/Notifications'));
 const Operations = lazy(() => import('./pages/Operations'));
 const VisitArchive = lazy(() => import('./pages/VisitArchive'));
 
+function workspaceRoutes(role, demo = false) {
+  const admin = role === 'admin';
+  return <Route key={`${demo}:${role}`} path={demo ? `demo/${role}` : role} element={<Guard role={role} demo={demo} />}>
+    <Route element={<Workspace key={`${demo}:${role}`} role={role} demo={demo} />}>
+      <Route index element={admin ? <AdminDashboard /> : <VisitorDashboard />} />
+      {admin ? <>
+        <Route path="visits" element={<ManageVisits />} />
+        <Route path="insights" element={<Operations />} />
+      </> : <>
+        <Route path="new" element={<NewVisit />} />
+        <Route path="history" element={<VisitHistory />} />
+      </>}
+      <Route path="archive" element={<VisitArchive />} />
+      <Route path="notifications" element={<Notifications />} />
+      {!demo && <Route path="settings" element={<Settings />} />}
+    </Route>
+  </Route>;
+}
+
 export default function App() {
   return <ErrorBoundary><BrowserRouter>
     <a className="skip-link" href="#main">Skip to content</a>
@@ -25,26 +44,10 @@ export default function App() {
         <Route path="forgot-password" element={<ForgotPassword />} />
         <Route path="verify-email" element={<VerifyEmail />} />
         <Route path="auth/action" element={<EmailAction />} />
-        <Route path="visitor" element={<Guard role="visitor" />}>
-          <Route element={<Workspace />}>
-            <Route index element={<VisitorDashboard />} />
-            <Route path="new" element={<NewVisit />} />
-            <Route path="history" element={<VisitHistory />} />
-            <Route path="archive" element={<VisitArchive />} />
-            <Route path="notifications" element={<Notifications />} />
-            <Route path="settings" element={<Settings />} />
-          </Route>
-        </Route>
-        <Route path="admin" element={<Guard role="admin" />}>
-          <Route element={<Workspace />}>
-            <Route index element={<AdminDashboard />} />
-            <Route path="visits" element={<ManageVisits />} />
-            <Route path="insights" element={<Operations />} />
-            <Route path="archive" element={<VisitArchive />} />
-            <Route path="notifications" element={<Notifications />} />
-            <Route path="settings" element={<Settings />} />
-          </Route>
-        </Route>
+        {workspaceRoutes('visitor')}
+        {workspaceRoutes('admin')}
+        {workspaceRoutes('visitor', true)}
+        {workspaceRoutes('admin', true)}
         <Route path="*" element={<MissingPage />} />
       </Routes>
     </AuthProvider>}
