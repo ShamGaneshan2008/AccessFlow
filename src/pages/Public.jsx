@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { authenticationMessage } from '../lib/errors';
+import { portalLogin, portalRecovery, portalVerification } from '../lib/authPortals';
 import { AuthContext } from '../context/AuthContext';
 import { Feedback, Loading, PublicFooter, PublicHeader } from '../components/Common';
 import { PasswordInput } from '../components/PasswordInput';
@@ -70,23 +71,53 @@ export function Landing() {
   </>;
 }
 
-export function AuthPage() {
-  const [params] = useSearchParams();
-  const registration = params.get('mode') === 'register';
-  return <AuthForm key={String(registration)} registration={registration} />;
+export function PortalSelection() {
+  const portals = [
+    { manager: false, title: 'Visitor Login', description: 'Request a visit, track its status, and open your visitor pass.', icon: Users },
+    { manager: true, title: 'Visitor Manager Login', description: 'Review visit requests and record arrivals and departures.', icon: ShieldCheck },
+  ];
+  return <>
+    <PublicHeader />
+    <main id="main" className="portal-selection">
+      <header>
+        <h1>Sign in to AccessFlow</h1>
+        <p>Choose the portal for your account.</p>
+      </header>
+      <div className="portal-options">
+        {portals.map(({ manager, title, description, icon: Icon }) => <article className="portal-option" key={title}>
+          <div className="tile-icon"><Icon size={24} aria-hidden="true" /></div>
+          <h2>{title}</h2>
+          <p>{description}</p>
+          <Link className="button primary" to={portalLogin(manager)}>{title}<ArrowRight size={17} aria-hidden="true" /></Link>
+        </article>)}
+      </div>
+    </main>
+    <PublicFooter />
+  </>;
 }
 
-function AuthForm({ registration }) {
+export function AuthPage({ manager = false }) {
+  const [params] = useSearchParams();
+  const registration = !manager && params.get('mode') === 'register';
+  return <AuthForm key={String(registration)} registration={registration} manager={manager} />;
+}
+
+function AuthForm({ registration, manager }) {
   const { user, verified, role, loading, error: sessionError, login, loginWithGoogle, register } = useContext(AuthContext);
   const { state } = useLocation();
   const [fields, setFields] = useState({ displayName: '', email: '', password: '', confirmPassword: '' });
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
-  const Icon = registration ? Users : KeyRound;
-  const otherMode = registration ? '/login' : '/login?mode=register';
+  const Icon = manager ? ShieldCheck : registration ? Users : KeyRound;
+  const otherMode = registration ? portalLogin(false) : '/visitor/login?mode=register';
   if (loading && !busy) return <><PublicHeader /><main id="main"><Loading>Checking your session…</Loading></main></>;
-  if (!loading && user) return <Navigate replace to={!verified ? '/verify-email' : role ? dashboardPath(role) : '/visitor'} />;
+  if (!loading && user) {
+    if (!verified) return <Navigate replace to={portalVerification(manager)} />;
+    if (role === (manager ? 'admin' : 'visitor')) return <Navigate replace to={dashboardPath(role)} />;
+    if (!manager && !role) return <Navigate replace to="/visitor" />;
+    return <PortalAccess manager={manager} role={role} error={sessionError} />;
+  }
   function update(event) {
     const { name, value } = event.target;
     setFields(previous => ({ ...previous, [name]: value }));
@@ -121,21 +152,17 @@ function AuthForm({ registration }) {
   }
   return <>
     <PublicHeader>
-      <Link to={otherMode} className="button secondary">
-        {registration ? 'Sign in' : 'Create account'}
-      </Link>
+      <Link to="/login" className="button secondary">Choose a portal</Link>
     </PublicHeader>
     <main className="auth-main auth-entry" id="main">
       <aside className="auth-sidebar">
-        <div className="tile-icon"><ShieldCheck size={24} aria-hidden="true" /></div>
-        <h2>{registration ? 'Plan a visit' : 'Sign in with your account'}</h2>
-        <p>{registration ? 'Request a visit, follow its status, and show your pass at reception.' : 'Visitors and Visitor Managers sign in here. AccessFlow opens the right dashboard for your account.'}</p>
+        <div className="tile-icon"><Icon size={24} aria-hidden="true" /></div>
+        <h2>{manager ? 'Manage visits' : 'Plan a visit'}</h2>
+        <p>{manager ? 'Review pending requests, then check visitors in and out as they arrive and leave.' : 'Request a visit, follow its status, and show your pass at reception.'}</p>
       </aside>
       <div className="auth-card">
-        <div className="tile-icon"><Icon size={23} aria-hidden="true" /></div>
-        <p className="eyebrow">{registration ? 'VISITOR REGISTRATION' : 'VISITOR & VISITOR MANAGER ACCESS'}</p>
-        <h1>{registration ? 'Create a visitor account' : 'Welcome back'}</h1>
-        <p className="auth-description">{registration ? 'Create an account to request and track visits.' : 'Continue with Google or enter your AccessFlow email and password.'}</p>
+        <h1>{manager ? 'Visitor Manager Login' : registration ? 'Create a visitor account' : 'Visitor Login'}</h1>
+        <p className="auth-description">{manager ? 'Sign in with your authorized Visitor Manager account.' : registration ? 'Create an account to request and track visits.' : 'Continue with Google or enter your AccessFlow email and password.'}</p>
         {(error || sessionError) && <Feedback>{error || sessionError}</Feedback>}
         {!registration && state?.action === 'reset' && <Feedback kind="success">Password updated. Sign in with your new AccessFlow password.</Feedback>}
         {!registration && state?.action === 'verified' && <Feedback kind="success">Email verified. Sign in to open your workspace.</Feedback>}
@@ -149,18 +176,44 @@ function AuthForm({ registration }) {
             <PasswordInput label="Confirm password" name="confirmPassword" value={fields.confirmPassword} onChange={update} autoComplete="new-password" maxLength={maximumPasswordLength} /></>}
           {!registration && <div className="auth-options">
             <label className="remember-option"><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />Remember me</label>
-            <Link to="/forgot-password">Forgot password?</Link>
+            <Link to={portalRecovery(manager)}>Forgot password?</Link>
           </div>}
           <button className="button primary full-width" type="submit" disabled={Boolean(busy)}>
             {busy === 'email' ? 'Please wait…' : registration ? 'Create account' : 'Sign in'} <ArrowRight size={17} aria-hidden="true" />
           </button>
         </form>
-        <p className="auth-switch">
+        {!manager && <p className="auth-switch">
           {registration ? 'Already registered?' : 'New to AccessFlow?'}{' '}
           <Link to={otherMode}>{registration ? 'Sign in' : 'Create a visitor account'}</Link>
-        </p>
+        </p>}
       </div>
     </main>
+  </>;
+}
+
+function PortalAccess({ manager, role, error }) {
+  const { logout, retryProfile } = useContext(AuthContext);
+  const [signOutError, setSignOutError] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
+  async function signOut() {
+    setSignOutError('');
+    setSigningOut(true);
+    try { await logout(); }
+    catch (failure) { setSignOutError(authenticationMessage(failure)); }
+    finally { setSigningOut(false); }
+  }
+  return <><PublicHeader><Link to="/login" className="button secondary">Choose a portal</Link></PublicHeader>
+    <main id="main" className="center-main"><section className="state-panel">
+      <div className="tile-icon"><ShieldCheck size={23} aria-hidden="true" /></div>
+      <h1>{error ? 'Could not check access' : manager ? 'Visitor Manager access denied' : 'Use the Visitor Manager portal'}</h1>
+      <p>{error || (manager ? 'This account does not have Visitor Manager permissions. Sign out to try another account.' : 'Your account is a Visitor Manager account.')}</p>
+      {signOutError && <Feedback>{signOutError}</Feedback>}
+      <div className="state-actions">
+        {error ? <button className="button primary" type="button" onClick={retryProfile}>Try again</button>
+          : <Link className="button primary" to={portalLogin(role === 'admin')}>{role === 'admin' ? 'Visitor Manager Login' : 'Visitor Login'}</Link>}
+        <button className="button secondary" type="button" onClick={signOut} disabled={signingOut}>Sign out</button>
+      </div>
+    </section></main>
   </>;
 }
 
