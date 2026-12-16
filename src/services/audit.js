@@ -1,6 +1,6 @@
 import { collection, doc, getDocsFromServer, serverTimestamp } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { visitCollection } from './visits';
+import { visitCollection } from '../lib/visitLifecycle';
 
 export function auditRef(visitRef, status) {
   return doc(visitRef, 'audit', status);
