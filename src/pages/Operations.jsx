@@ -24,12 +24,19 @@ function minutes(value) {
 }
 
 export default function Operations() {
-  const { now, base } = useOutletContext();
+  const { now, base, demo } = useOutletContext();
   const { visits, loading, error, fromCache, retry, confirmedAt } = useContext(VisitsContext);
-  const analysis = useMemo(() => loading || error || fromCache ? null : {
-    summary: visitorAnalytics(visits, now), schedule: scheduleInsights(visits, now),
-  }, [visits, now, loading, error, fromCache]);
-  const heading = <PageHeader title="Operations insights" description="Review traffic, scheduling conflicts and overdue visits."
+  const asOf = confirmedAt > now ? confirmedAt : now;
+  const analysis = useMemo(() => {
+    if (loading || error || fromCache) return null;
+    const today = dayKey(asOf);
+    return {
+      summary: visitorAnalytics(visits, asOf),
+      schedule: scheduleInsights(visits, asOf),
+      completedToday: visits.filter(visit => !visit.syncing && visit.status === 'checked_out' && dayKey(visit.checkedOutAt) === today).length,
+    };
+  }, [visits, asOf, loading, error, fromCache]);
+  const heading = <PageHeader title={demo ? 'Operations insights' : 'Analytics'} description="Review traffic, scheduling conflicts and overdue visits."
     action={<Link className="button secondary" to={base + '/visits'}>Manage visits</Link>} />;
   if (loading) return <>{heading}<Loading>Loading operations insights…</Loading></>;
   if (!analysis) return <>{heading}<Feedback>{error || 'A confirmed Firestore snapshot is required to show insights.'}</Feedback>
@@ -42,7 +49,7 @@ export default function Operations() {
   const forecast = summary.forecast;
   const operations = recentOutcomes();
   return <>{heading}
-    <div><button type="button" className="button secondary" onClick={() => downloadOperationsCsv(summary, schedule, dayKey(now))}>Export operations CSV</button></div>
+    <div><button type="button" className="button secondary" onClick={() => downloadOperationsCsv(summary, schedule, dayKey(asOf))}>Export operations CSV</button></div>
     <Panel title="Firestore connection">
       <p>Last server-confirmed visit snapshot received {formatStamp(confirmedAt)} IST.</p>
       <p>Recent operations from this browser tab. Results reset on reload.</p>
@@ -72,6 +79,7 @@ export default function Operations() {
       <dl className="insight-metrics">
         <div><dt>Currently on site</dt><dd>{summary.occupancy}</dd></div>
         <div><dt>Arrivals today</dt><dd>{since(summary.days, 1)}</dd></div>
+        <div><dt>Completed today</dt><dd>{analysis.completedToday}</dd></div>
         <div><dt>Arrivals in 7 days</dt><dd>{since(summary.days, 7)}</dd></div>
         <div><dt>Arrivals in 30 days</dt><dd>{since(summary.days, 30)}</dd></div>
         <div><dt>Average duration, 90 days</dt><dd>{minutes(summary.averageDuration)}</dd></div>
