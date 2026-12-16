@@ -311,6 +311,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await admin.getByRole('checkbox', { name: 'Remember me' }).check()
     await button(admin, 'Sign in').click()
     await admin.waitForURL('**/admin')
+    await admin.getByLabel('Visitor Manager account menu').waitFor()
     const dashboardStart = performance.now()
     await adminDashboard.goto(base + '/admin')
     await adminDashboard.locator('article').filter({ hasText: 'Pending requests' }).getByText('0', { exact: true }).waitFor()
@@ -320,6 +321,8 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await visitor.getByText('Visit request submitted. Its progress will appear here.', { exact: true }).waitFor()
     await status(row(admin, allowed), 'Pending')
     await status(row(visitor, allowed), 'Pending')
+    assert.equal(await button(row(visitor, allowed), 'Accept visit').count(), 0)
+    assert.equal(await button(row(visitor, allowed), 'Decline visit').count(), 0)
     assert.equal(await button(row(visitor, allowed), 'View pass').count(), 0)
     await adminDashboard.getByText('No arrivals or departures recorded in the last seven days.').waitFor()
     await adminDashboard.locator('article').filter({ hasText: 'Pending requests' }).getByText('1', { exact: true }).waitFor()
@@ -338,7 +341,14 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     assert.ok(exported.includes(allowed))
     assert.equal(exported.trim().split('\r\n').length, 2, 'Export contains the header and only the filtered request')
     await button(admin, 'Clear filters').first().click()
-    await capture(admin, 'management')
+    await adminDashboard.getByRole('link', { name: 'View pending requests' }).click()
+    await adminDashboard.getByRole('heading', { name: 'Pending requests' }).waitFor()
+    await adminDashboard.getByLabel('Pending request count').getByText('1').waitFor()
+    await button(row(adminDashboard, allowed), 'Accept visit').waitFor()
+    await button(row(adminDashboard, allowed), 'Decline visit').waitFor()
+    await capture(adminDashboard, 'manager-pending')
+    await adminDashboard.goto(base + '/admin')
+    await admin.getByRole('link', { name: 'Pending requests', exact: true }).click()
     await admin.setViewportSize({ width: 390, height: 844 })
     assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
     await capture(admin, 'management-mobile')
@@ -352,10 +362,16 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     const traffic = adminDashboard.getByRole('list', { name: 'Daily visitor traffic' })
     await button(mine, 'Cancel request').click()
     const cancellation = visitor.getByRole('dialog', { name: 'Cancel this request?' })
-    for (const [action, statusText] of [['Approve', 'Approved'], ['Check in', 'Checked in'], ['Check out', 'Checked out']]) {
+    for (const [action, statusText, nextPage] of [
+      ['Accept visit', 'Approved', 'Approved visits'],
+      ['Check in', 'Checked in', 'Visitors currently inside'],
+      ['Check out', 'Checked out', 'Visit history'],
+    ]) {
       await confirm(admin, record, action)
+      await admin.getByRole('link', { name: nextPage, exact: true }).click()
       await status(record, statusText)
       if (statusText === 'Approved') {
+        await admin.getByLabel('Pending request count').getByText('0').waitFor()
         await button(cancellation, 'Cancel request').click()
         await cancellation.getByRole('alert').getByText(/This visit has already changed/).waitFor()
         await button(cancellation, 'Keep unchanged').click()
@@ -376,13 +392,16 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
         await visitor.emulateMedia({ media: 'screen' })
         await capture(visitor, 'visitor-pass-mobile')
         await labels(admin, 'Search visits').fill('')
+        await capture(admin, 'manager-approved')
       }
       if (statusText === 'Checked in') {
         await pass.getByText('Checked in', { exact: true }).waitFor()
         await traffic.getByText(/1 arrivals, 0 departures/).waitFor()
         await adminDashboard.locator('article').filter({ hasText: 'Currently inside' }).getByText('1', { exact: true }).waitFor()
+        await capture(admin, 'manager-inside')
       }
     }
+    await capture(admin, 'manager-history')
     await pass.getByText(/This pass is unavailable/).waitFor()
     assert.equal(await button(pass, 'Print pass').count(), 0)
     await visitor.keyboard.press('Escape')
@@ -429,11 +448,13 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await visitor.getByRole('heading', { name: 'Visit archive' }).waitFor()
     await visitor.getByText('Taylor Demo', { exact: true }).waitFor()
     assert.equal(await button(visitor, 'Next').isDisabled(), true)
-    await admin.goto(base + '/admin/insights')
+    await admin.getByRole('link', { name: 'Analytics', exact: true }).click()
     await admin.getByText(/Last server-confirmed visit snapshot/).waitFor()
     await admin.getByText(/Insufficient history/).waitFor()
     const today = admin.getByRole('term').filter({ hasText: 'Arrivals today' })
     assert.equal(await today.locator('xpath=following-sibling::dd').innerText(), '1')
+    const completed = admin.getByRole('term').filter({ hasText: 'Completed today' })
+    assert.equal(await completed.locator('xpath=following-sibling::dd').innerText(), '1')
   })
 
   await stage('replayed form returns the existing visit and offline submission stays unsent', async () => {
@@ -462,8 +483,10 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await confirm(visitor, row(visitor, cancelled), 'Cancel request')
     await status(row(admin, cancelled), 'Cancelled')
     await createVisit(rejected)
-    await confirm(admin, row(admin, rejected), 'Reject', 'Fixture only')
+    await admin.getByRole('link', { name: 'Pending requests', exact: true }).click()
+    await confirm(admin, row(admin, rejected), 'Decline visit', 'Fixture only')
     await status(row(visitor, rejected), 'Rejected')
+    await row(visitor, rejected).getByText('Reason: Fixture only').waitFor()
   })
 
   await stage('separate visitor cannot see other records; logout clears access', async () => {
@@ -623,11 +646,9 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
   await stage('one authorized visitor switches demo roles without changing production permissions', async () => {
     await visitor.goto(base + '/demo/admin/visits')
     await visitor.waitForURL('**/visitor')
-    await button(visitor, 'Switch workspace').click()
     const switcher = visitor.getByRole('dialog', { name: 'Switch workspace' })
-    await switcher.getByText(/Ask the AccessFlow administrator/).waitFor()
-    assert.equal(await switcher.getByRole('link', { name: 'Demo Visitor Manager' }).count(), 0)
-    await button(switcher, 'Close').click()
+    assert.equal(await button(visitor, 'Switch workspace').count(), 0)
+    assert.equal(await visitor.getByRole('link', { name: 'Open Demo Workspace' }).count(), 0)
     const authResult = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: visitorEmail, password: pw, returnSecureToken: true }),
@@ -646,10 +667,8 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     ]) {
       const started = performance.now()
       await visitor.setViewportSize(viewport)
-      await visitor.getByRole('link', { name: 'Open Demo Workspace' }).waitFor()
-      await button(visitor, 'Switch workspace').click()
-      await switcher.getByRole('link', { name: 'Demo Visitor', exact: true }).click()
-      await visitor.getByRole('link', { name: 'New request', exact: true }).click()
+      await visitor.getByRole('link', { name: 'Open Demo Workspace', exact: true }).click()
+      await visitor.getByRole('navigation', { name: 'Workspace', exact: true }).getByRole('link', { name: 'New visit request', exact: true }).click()
       await labels(visitor, 'Host or department').fill('Demo Reception')
       const purpose = 'Demo campus visit ' + layout
       await labels(visitor, 'Purpose').fill(purpose)
@@ -659,7 +678,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await button(visitor, 'Switch workspace').click()
       await switcher.getByRole('link', { name: 'Demo Visitor Manager', exact: true }).click()
       await visitor.getByRole('link', { name: 'Visitor management', exact: true }).click()
-      await confirm(visitor, row(visitor, purpose), 'Approve')
+      await confirm(visitor, row(visitor, purpose), 'Accept visit')
       await visitor.getByRole('link', { name: 'Demo Visitor', exact: true }).click()
       await visitor.getByRole('link', { name: 'Notifications', exact: true }).click()
       await visitor.getByText('Visit scheduled within 24 hours', { exact: true }).first().waitFor()
