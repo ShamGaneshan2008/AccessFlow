@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { visitsCsv } from '../src/lib/csv.js';
-import { canShowPass, isUpcomingVisit, recentActivity, weeklyTraffic } from '../src/lib/visitViews.js';
+import { canShowPass, filterVisits, isUpcomingVisit, recentActivity, weeklyTraffic } from '../src/lib/visitViews.js';
 import { dayKey, nextVisitTime, parseVisitTime } from '../src/lib/time.js';
 import { scheduleInsights, visitorAnalytics, visitRejectionRates } from '../src/lib/operationsInsights.js';
 import { combineNotifications, visitNotifications } from '../src/lib/visitNotifications.js';
 import { passCode, passRejection, readPassCode } from '../src/lib/passReference.js';
 import { visitJourney } from '../src/lib/visitJourney.js';
 import { passwordError, passwordStrength } from '../src/lib/passwords.js';
+import { reconcileConcurrentWrite } from '../src/lib/transactions.js';
 
 test('password rules reject short and mismatched new credentials and preserve whitespace', () => {
   assert.match(passwordError('short', 'short'), /between 12 and 128/);
@@ -16,6 +17,17 @@ test('password rules reject short and mismatched new credentials and preserve wh
   assert.equal(passwordError(' ExamplePass!42 ', ' ExamplePass!42 '), '');
   assert.equal(passwordStrength('aaaaaaaaaaaa'), 'Weak');
   assert.equal(passwordStrength('LongExample!42'), 'Strong');
+});
+
+test('contention recovery does not turn unconfirmed or unauthorized writes into success', async () => {
+  const denied = Object.assign(new Error('Denied'), { code: 'permission-denied' });
+  const unavailable = Object.assign(new Error('Offline'), { code: 'unavailable' });
+  const confirmed = async () => ({ id: 'confirmed' });
+  const deniedRead = async () => { throw denied; };
+  assert.equal(await reconcileConcurrentWrite(denied, confirmed, value => value.id), 'confirmed');
+  await assert.rejects(reconcileConcurrentWrite(denied, deniedRead, assert.fail), error => error === denied);
+  await assert.rejects(reconcileConcurrentWrite(denied, async () => null, assert.fail), error => error === denied);
+  await assert.rejects(reconcileConcurrentWrite(unavailable, assert.fail, assert.fail), error => error === unavailable);
 });
 
 test('scheduling finds same-host overlaps and suggests a gap after contiguous bookings', () => {
@@ -57,6 +69,9 @@ test('opaque pass codes keep workspace scope and reject used or expired passes',
   assert.match(passRejection({ status: 'approved', scheduledAt }, scheduledAt.getTime() + 7_200_000), /expired/);
   assert.match(passRejection({ status: 'checked_in' }), /already been used/);
   assert.match(passRejection({ status: 'rejected' }), /active approval/);
+  assert.match(passRejection({ status: 'approved', scheduledAt: 'invalid' }), /no valid scheduled time/);
+  assert.equal(readPassCode(null, false), null);
+  assert.equal(readPassCode('x'.repeat(65), false), null);
 });
 
 test('timeline uses actual authorization events and only issues a pass for an approval', () => {
@@ -98,8 +113,9 @@ test('notification identifiers stay stable when visit timestamps or state change
 });
 
 test('passes require an active confirmed visit and current server records', () => {
+  const scheduledAt = new Date(Date.now() + 60_000);
   for (const status of ['approved', 'checked_in']) {
-    assert.equal(canShowPass({ status }, false), true);
+    assert.equal(canShowPass({ status, scheduledAt }, false), true);
     assert.equal(canShowPass({ status }, true), false);
     assert.equal(canShowPass({ status, syncing: true }, false), false);
   }
@@ -107,6 +123,23 @@ test('passes require an active confirmed visit and current server records', () =
     assert.equal(canShowPass({ status }, false), false);
   }
   assert.equal(canShowPass(undefined, false), false);
+  assert.equal(canShowPass({ status: 'approved' }, false), false);
+});
+
+test('conflict recommendations preserve the earliest fitting gap across separate occupied blocks', () => {
+  const now = new Date('2026-12-15T00:00:00Z');
+  const visits = [
+    ['a', '08:00', 60], ['b', '08:05', 15], ['c', '08:10', 45], ['d', '09:20', 15],
+    ['e', '10:30', 30],
+  ].map(([id, clock, expectedMinutes]) => ({
+    id, visitorId: id, host: 'Testing', status: 'approved', expectedMinutes,
+    scheduledAt: new Date(`2026-12-15T${clock}:00Z`),
+  }));
+  const { conflicts } = scheduleInsights(visits, now);
+  assert.deepEqual(conflicts.map(({ second, alternative }) => [second.id, alternative.toISOString()]), [
+    ['b', '2026-12-15T09:00:00.000Z'], ['c', '2026-12-15T09:35:00.000Z'],
+  ]);
+  assert.deepEqual(filterVisits([{ id: 'known', host: 42 }], '', '', 'missing'), []);
 });
 
 test('weekly traffic counts confirmed events on their own IST dates across a year boundary', () => {
