@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { visitsCsv } from '../src/lib/csv.js';
 import { canShowPass, isUpcomingVisit, recentActivity, weeklyTraffic } from '../src/lib/visitViews.js';
 import { dayKey, nextVisitTime, parseVisitTime } from '../src/lib/time.js';
-import { scheduleInsights, visitorAnalytics } from '../src/lib/operationsInsights.js';
-import { visitNotifications } from '../src/lib/visitNotifications.js';
+import { scheduleInsights, visitorAnalytics, visitRejectionRates } from '../src/lib/operationsInsights.js';
+import { combineNotifications, visitNotifications } from '../src/lib/visitNotifications.js';
+import { passCode, passRejection, readPassCode } from '../src/lib/passReference.js';
+import { visitJourney } from '../src/lib/visitJourney.js';
 import { passwordError, passwordStrength } from '../src/lib/passwords.js';
 
 test('password rules reject short and mismatched new credentials and preserve whitespace', () => {
@@ -41,7 +43,40 @@ test('analytics use actual duration and review times and withhold forecasts on s
   assert.deepEqual(data.months[0], { month: '2026-12', arrivals: 1 });
   assert.equal(data.averageDuration, 60);
   assert.equal(data.averageApproval, 15);
+  assert.deepEqual(visitRejectionRates(data), { approved: 100, rejected: 0 });
   assert.equal(data.forecast, null);
+});
+
+test('opaque pass codes keep workspace scope and reject used or expired passes', () => {
+  const id = 'ABCDEFGHIJKLMNOP1234';
+  const scheduledAt = new Date('2026-12-15T08:00:00Z');
+  assert.equal(readPassCode(passCode(id, true), true), id);
+  assert.equal(readPassCode(passCode(id, true), false), null);
+  assert.equal(readPassCode(passCode(id, false) + ':extra', false), null);
+  assert.equal(passRejection({ status: 'approved', scheduledAt }, scheduledAt.getTime()), '');
+  assert.match(passRejection({ status: 'approved', scheduledAt }, scheduledAt.getTime() + 7_200_000), /expired/);
+  assert.match(passRejection({ status: 'checked_in' }), /already been used/);
+  assert.match(passRejection({ status: 'rejected' }), /active approval/);
+});
+
+test('timeline uses actual authorization events and only issues a pass for an approval', () => {
+  const time = new Date('2026-12-15T08:00:00Z');
+  const visit = { visitorId: 'visitor', createdAt: time, status: 'checked_out', reviewedAt: time, checkedInAt: time, checkedOutAt: time };
+  const events = visitJourney(visit, { approved: { actorId: 'manager', occurredAt: time } });
+  assert.deepEqual(events.map(event => event.key), ['pending', 'review', 'approved', 'pass', 'checked_in', 'checked_out']);
+  assert.equal(events.find(event => event.key === 'pass').actorId, 'manager');
+  assert.equal(visitJourney({ ...visit, status: 'rejected', checkedInAt: null, checkedOutAt: null }).some(event => event.key === 'pass'), false);
+});
+
+test('scheduling honors the expected visit duration and retains previously recorded alerts', () => {
+  const now = new Date('2026-12-15T08:00:00Z');
+  const inside = { id: 'inside', host: 'Operations', status: 'checked_in', expectedMinutes: 20, checkedInAt: new Date(now - 30 * 60_000) };
+  const overdue = visitNotifications([inside], 'admin', now).find(item => item.type === 'overdue');
+  assert.ok(overdue);
+  const done = { ...inside, status: 'checked_out', checkedOutAt: now };
+  const items = combineNotifications([done], visitNotifications([done], 'admin', now), [{ ...overdue, recordedAt: now }], 'admin');
+  assert.ok(items.some(item => item.type === 'overdue'));
+  assert.ok(items.some(item => item.type === 'checked_out'));
 });
 
 test('the moving average reports actual holdout error without using the partial current day', () => {
