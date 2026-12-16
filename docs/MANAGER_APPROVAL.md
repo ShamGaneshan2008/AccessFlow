@@ -1,19 +1,23 @@
-# Approve a Visitor Manager
+# Request or approve Visitor Manager access
 
 Anyone can register as a Visitor using a valid email address and verify it. A verified Google account can also sign in when the project's Google provider is enabled. A Visitor Manager has access to the organization's visit queue and history for that Firebase project. To keep organizations' records separate, configure a Firebase project for each organization.
 
-1. Ask the person to create their own account from **Visitor Login** and complete email verification. They can use an address on any domain. They keep the same account when moving to **Visitor Manager Login**.
-2. Confirm the person is authorized to manage visits. In your organization's Firebase Console, open **Authentication → Users** and copy that verified account's **User UID**.
-3. From a trusted workstation with [Firebase Admin credentials](https://firebase.google.com/docs/admin/setup), run the approval command. The operator needs permission to look up Firebase Auth users and write Firestore documents in the selected project.
+1. Open [Visitor Manager Login](https://acessflow-7474b.web.app/manager/login) and select **Request Manager Access**. Sign in to your verified account. If you need an account, choose **Create a Visitor account** and verify its email first.
+2. Select **Submit access request**. Return to **Request Manager Access** any time to see **Pending Approval**, **Approved**, or **Rejected**.
+3. An existing Visitor Manager opens **Manager access requests** in their dashboard and chooses **Approve access** or **Reject access**. Managers can review other accounts only.
+4. If approved, open your dashboard from the status page or sign in through **Visitor Manager Login**. Approval records the reviewer UID and time and grants manager permissions to the applicant UID in the same Firestore transaction.
+
+## Bootstrap the first manager
+
+For a new Firebase project, a trusted project operator must provision the first manager once. Confirm that the person is authorized and that their account is enabled and verified. In **Firebase Authentication → Users**, copy the account's **User UID**. From a trusted workstation with [Firebase Admin credentials](https://firebase.google.com/docs/admin/setup), run:
 
    ```powershell
    node scripts/approve-manager.js --project YOUR_FIREBASE_PROJECT_ID --uid VERIFIED_USER_UID
    ```
 
-   The command checks that the Auth account in the selected project is enabled and its email is verified. It updates `users/{uid}` in Firestore and records the approval time. Running it again for the same UID leaves the existing manager profile intact.
-4. Ask the approved person to open **Visitor Manager Login** and sign in with the same account. They can start reviewing requests when the updated role reaches their session.
+The command checks the Auth account in the selected project. It updates `users/{uid}` in Firestore and records the approval time. Repeating it for an existing verified manager leaves the profile intact.
 
-For a Console-only approval, confirm the Auth account is enabled and verified, then edit the existing `users/{uid}` document in Firestore and set only the string field `role` to `admin`. To remove manager permissions, change that user's `role` back to `visitor`. Existing visit records are retained.
+For Console-only bootstrap, confirm the Auth account is enabled and verified, then edit the existing `users/{uid}` document and set the string field `role` to `admin`. Trusted project operators can revoke manager access by changing the role back to `visitor`. Existing visit records are retained.
 
 ## Google Sign-In for an organization
 
