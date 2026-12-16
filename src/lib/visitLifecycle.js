@@ -4,6 +4,7 @@ export const statusLabels = {
 };
 
 export const approvalGraceMs = 2 * 60 * 60 * 1000;
+export const visitCollection = demo => demo ? 'demoVisits' : 'visits';
 
 export const transitions = {
   visitor: { pending: ['cancelled'], approved: ['cancelled'] },
