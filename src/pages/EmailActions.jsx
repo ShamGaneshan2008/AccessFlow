@@ -29,6 +29,13 @@ export function VerifyEmail() {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [coolingDown]);
+  useEffect(() => {
+    if (loading || !user || verified) return;
+    const checkOnFocus = () => { refreshVerification().catch(() => {}); };
+    checkOnFocus();
+    window.addEventListener('focus', checkOnFocus);
+    return () => window.removeEventListener('focus', checkOnFocus);
+  }, [loading, user, verified, refreshVerification]);
 
   if (loading) return <EmailPanel title="Check your email" description="Checking your session."><Loading /></EmailPanel>;
   if (!user) return <Navigate replace to="/login" />;
