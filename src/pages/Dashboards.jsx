@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight, CalendarDays, CalendarPlus, CheckCircle2, ClipboardList, Clock3, DoorOpen, Download, Plus, Search,
 } from 'lucide-react';
@@ -10,9 +10,9 @@ import { AuthContext } from '../context/AuthContext';
 import { VisitsContext } from '../context/VisitsContext';
 import { visitErrorMessage } from '../lib/errors';
 import { asDate, dayKey, formatStamp, nextVisitTime, parseVisitTime } from '../lib/time';
-import { isUpcomingVisit, recentActivity } from '../lib/visitViews';
+import { filterVisits, isUpcomingVisit, recentActivity } from '../lib/visitViews';
 import { downloadVisitsCsv } from '../lib/csv';
-import { createVisit, filterVisits, limits, statusLabels, visitMetrics } from '../services/visits';
+import { createVisit, limits, statusLabels, visitMetrics } from '../services/visits';
 
 function Metric({ icon: Icon, label, count, tone, detail }) {
   return <article className="metric-card">
@@ -243,7 +243,7 @@ export function ManageVisits() {
     if (params.has('reference')) setParams({}, { replace: true });
   }
   const active = status || date || search.trim();
-  const filtered = filterVisits(visits, status, date, search);
+  const filtered = useMemo(() => filterVisits(visits, status, date, search), [visits, status, date, search]);
   function clear() {
     setStatus('');
     setDate('');
