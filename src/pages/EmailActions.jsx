@@ -5,6 +5,7 @@ import { Feedback, Loading, PublicHeader } from '../components/Common';
 import { PasswordInput } from '../components/PasswordInput';
 import { AuthContext } from '../context/AuthContext';
 import { authenticationMessage } from '../lib/errors';
+import { isManagerContinuation, portalLogin, portalRecovery, portalVerification } from '../lib/authPortals';
 import { maximumPasswordLength, minimumPasswordLength, passwordError } from '../lib/passwords';
 import { checkResetAction, requestReset, resetPassword, verifyEmailAction } from '../services/authentication';
 
@@ -17,7 +18,9 @@ function EmailPanel({ title, description, icon: Icon = MailCheck, children }) {
 }
 
 export function VerifyEmail() {
-  const { user, verified, role, loading, resendVerification, refreshVerification, verificationSentAt, verificationDeliveryFailed, logout } = useContext(AuthContext);
+  const [params] = useSearchParams();
+  const manager = params.get('portal') === 'manager';
+  const { user, verified, loading, resendVerification, refreshVerification, verificationSentAt, verificationDeliveryFailed, logout } = useContext(AuthContext);
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -38,8 +41,7 @@ export function VerifyEmail() {
   }, [loading, user, verified, refreshVerification]);
 
   if (loading) return <EmailPanel title="Check your email" description="Checking your session."><Loading /></EmailPanel>;
-  if (!user) return <Navigate replace to="/login" />;
-  if (verified) return <Navigate replace to={role === 'admin' ? '/admin' : '/visitor'} />;
+  if (!user || verified) return <Navigate replace to={portalLogin(manager)} />;
 
   async function run(action) {
     setBusy(action);
@@ -47,7 +49,7 @@ export function VerifyEmail() {
     setMessage('');
     try {
       if (action === 'send') {
-        await resendVerification();
+        await resendVerification(manager);
         setNow(Date.now());
         setMessage('Verification email sent. Check your inbox and spam folder.');
       } else if (action === 'refresh') {
@@ -70,6 +72,8 @@ export function VerifyEmail() {
 }
 
 export function ForgotPassword() {
+  const [params] = useSearchParams();
+  const manager = params.get('portal') === 'manager';
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -80,7 +84,7 @@ export function ForgotPassword() {
     if (busy || sent) return;
     setBusy(true);
     setError('');
-    try { await requestReset(email); setSent(true); }
+    try { await requestReset(email, manager); setSent(true); }
     catch (failure) { setError(authenticationMessage(failure)); }
     finally { setBusy(false); }
   }
@@ -92,7 +96,7 @@ export function ForgotPassword() {
         <label>Email address<input type="email" required maxLength={254} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} /></label>
         <button className="button primary" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button>
       </form>}
-    <Link className="text-button email-back" to="/login">Back to sign in</Link>
+    <Link className="text-button email-back" to={portalLogin(manager)}>Back to sign in</Link>
   </EmailPanel>;
 }
 
@@ -100,11 +104,12 @@ export function EmailAction() {
   const [params] = useSearchParams();
   const code = params.get('oobCode');
   const mode = params.get('mode');
+  const manager = isManagerContinuation(params.get('continueUrl'), window.location.origin);
   const { key } = useLocation();
-  return <EmailActionForm key={key} code={code} mode={mode} />;
+  return <EmailActionForm key={key} code={code} mode={mode} manager={manager} />;
 }
 
-function EmailActionForm({ code, mode }) {
+function EmailActionForm({ code, mode, manager }) {
   const navigate = useNavigate();
   const { user, logout, refreshVerification } = useContext(AuthContext);
   const [error, setError] = useState('');
@@ -139,7 +144,7 @@ function EmailActionForm({ code, mode }) {
         await verifyEmailAction(code);
         if (user) await refreshVerification().catch(() => false);
       }
-      navigate(!isReset && user ? '/verify-email' : '/login', { replace: true, state: { action: isReset ? 'reset' : 'verified' } });
+      navigate(!isReset && user ? portalVerification(manager) : portalLogin(manager), { replace: true, state: { action: isReset ? 'reset' : 'verified' } });
     } catch (failure) { setError(authenticationMessage(failure)); }
     finally { setBusy(false); }
   }
@@ -156,6 +161,6 @@ function EmailActionForm({ code, mode }) {
       </>}
       <button className="button primary" disabled={busy}>{busy ? 'Confirming…' : isReset ? 'Save new password' : 'Confirm email'}</button>
     </form>}
-    <Link className="text-button email-back" to={isReset ? '/forgot-password' : '/verify-email'}>Request a fresh link</Link>
+    <Link className="text-button email-back" to={isReset ? portalRecovery(manager) : portalVerification(manager)}>Request a fresh link</Link>
   </EmailPanel>;
 }
