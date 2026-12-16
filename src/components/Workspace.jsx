@@ -94,7 +94,7 @@ const adminNav = [
 
 export function Workspace({ role, demo }) {
   const { user, role: accountRole, profile, demoAllowed, logout } = useContext(AuthContext);
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const [logoutError, setLogoutError] = useState('');
   const [signingOut, setSigningOut] = useState(false);
   const now = useClock();
@@ -103,6 +103,9 @@ export function Workspace({ role, demo }) {
   const nav = admin ? adminNav : visitorNav;
   const RoleIcon = admin ? ShieldCheck : UserRound;
   const needsVisits = !/\/(new|settings|archive|passes)\/?$/i.test(pathname);
+  const requestedReference = pathname.replace(/\/$/, '') === base + '/visits'
+    ? new URLSearchParams(search).get('reference') : null;
+  const reference = /^[A-Za-z0-9_-]{1,100}$/.test(requestedReference ?? '') ? requestedReference : null;
   async function handleLogout() {
     setSigningOut(true);
     setLogoutError('');
@@ -110,7 +113,7 @@ export function Workspace({ role, demo }) {
     catch (error) { setLogoutError(authenticationMessage(error)); }
     finally { setSigningOut(false); }
   }
-  return <VisitsProvider key={`${user.uid}:${base}:${needsVisits}`} uid={user.uid} role={role} demo={demo} enabled={needsVisits}>
+  return <VisitsProvider key={`${user.uid}:${base}:${needsVisits}`} uid={user.uid} role={role} demo={demo} reference={reference} enabled={needsVisits}>
     <div className="workspace">
       <aside className="sidebar">
         <div className="sidebar-brand"><Brand to={base} /></div>
