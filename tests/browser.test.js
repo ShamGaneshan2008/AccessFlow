@@ -634,73 +634,84 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       body: JSON.stringify({ fields: { enabled: { booleanValue: true } } }),
     })
     assert.equal(grant.ok, true)
-    await visitor.getByRole('link', { name: 'Open Demo Workspace' }).click()
-    await visitor.getByRole('link', { name: 'New request', exact: true }).click()
-    await labels(visitor, 'Host or department').fill('Demo Reception')
-    const purpose = 'Demo campus visit'
-    await labels(visitor, 'Purpose').fill(purpose)
-    await labels(visitor, 'Requested date and time').fill(nextVisitTime(new Date(Date.now() + 45 * 60_000)))
-    await button(visitor, 'Submit request').click()
-    await status(row(visitor, purpose), 'Pending')
-    await visitor.getByRole('link', { name: 'Demo Visitor Manager', exact: true }).click()
-    await visitor.getByRole('link', { name: 'Visitor management', exact: true }).click()
-    await confirm(visitor, row(visitor, purpose), 'Approve')
-    await visitor.getByRole('link', { name: 'Demo Visitor', exact: true }).click()
-    await visitor.getByRole('link', { name: 'Notifications', exact: true }).click()
-    await visitor.getByText('Visit scheduled within 24 hours', { exact: true }).waitFor()
-    const alertsUrl = `http://127.0.0.1:8080/v1/projects/demo-accessflow/databases/(default)/documents/demoWorkspaces/${encodeURIComponent(localId)}/notificationAlerts`
-    for (let remaining = 20; ; remaining--) {
-      const snapshot = await fetch(alertsUrl, { headers: { Authorization: 'Bearer owner' } }).then(response => response.json())
-      if (snapshot.documents?.some(document => document.fields.type.stringValue === 'upcoming')) break
-      assert.ok(remaining > 0, 'The upcoming reminder must be persisted to Firestore')
-      await delay(150)
+    const originalViewport = visitor.viewportSize()
+    for (const [layout, viewport] of [
+      ['mobile', { width: 390, height: 844 }],
+      ['desktop', { width: 1440, height: 960 }],
+    ]) {
+      const started = performance.now()
+      await visitor.setViewportSize(viewport)
+      await visitor.getByRole('link', { name: 'Open Demo Workspace' }).click()
+      await visitor.getByRole('link', { name: 'New request', exact: true }).click()
+      await labels(visitor, 'Host or department').fill('Demo Reception')
+      const purpose = 'Demo campus visit ' + layout
+      await labels(visitor, 'Purpose').fill(purpose)
+      await labels(visitor, 'Requested date and time').fill(nextVisitTime(new Date(Date.now() + (layout === 'mobile' ? 45 : 60) * 60_000)))
+      await button(visitor, 'Submit request').click()
+      await status(row(visitor, purpose), 'Pending')
+      await visitor.getByRole('link', { name: 'Demo Visitor Manager', exact: true }).click()
+      await visitor.getByRole('link', { name: 'Visitor management', exact: true }).click()
+      await confirm(visitor, row(visitor, purpose), 'Approve')
+      await visitor.getByRole('link', { name: 'Demo Visitor', exact: true }).click()
+      await visitor.getByRole('link', { name: 'Notifications', exact: true }).click()
+      await visitor.getByText('Visit scheduled within 24 hours', { exact: true }).first().waitFor()
+      const alertsUrl = `http://127.0.0.1:8080/v1/projects/demo-accessflow/databases/(default)/documents/demoWorkspaces/${encodeURIComponent(localId)}/notificationAlerts`
+      for (let remaining = 20; ; remaining--) {
+        const snapshot = await fetch(alertsUrl, { headers: { Authorization: 'Bearer owner' } }).then(response => response.json())
+        if (snapshot.documents?.some(document => document.fields.type.stringValue === 'upcoming')) break
+        assert.ok(remaining > 0, 'The upcoming reminder must be persisted to Firestore')
+        await delay(150)
+      }
+      await visitor.getByRole('link', { name: 'My visits', exact: true }).click()
+      await button(row(visitor, purpose), 'View pass').click()
+      const pass = visitor.getByRole('dialog', { name: 'Visitor pass' })
+      await pass.getByRole('img', { name: 'Visitor pass QR code' }).waitFor()
+      const reference = await pass.locator('code').innerText()
+      const downloadEvent = visitor.waitForEvent('download')
+      await button(pass, 'Download pass').click()
+      const download = await downloadEvent
+      assert.equal(download.suggestedFilename(), `AccessFlow-pass-${reference}.png`)
+      await button(pass, 'Close').click()
+      await visitor.getByRole('link', { name: 'Demo Visitor Manager', exact: true }).click()
+      await visitor.getByRole('link', { name: 'Validate pass', exact: true }).click()
+      await labels(visitor, 'Upload QR image').setInputFiles({
+        name: download.suggestedFilename(), mimeType: 'image/png', buffer: await readFile(await download.path()),
+      })
+      await visitor.getByText('QR code captured.', { exact: false }).waitFor()
+      await button(visitor, 'Validate pass').click()
+      await button(visitor, 'Confirm check-in').click()
+      await visitor.getByText('Visitor checked in.', { exact: true }).waitFor()
+      await labels(visitor, 'Visit reference or QR code').fill(reference)
+      await button(visitor, 'Validate pass').click()
+      await visitor.getByText('This pass has already been used for check-in.', { exact: true }).waitFor()
+      await visitor.getByRole('link', { name: 'Visitor management', exact: true }).click()
+      await status(row(visitor, purpose), 'Checked in')
+      await confirm(visitor, row(visitor, purpose), 'Check out')
+      await visitor.getByRole('navigation', { name: 'Workspace', exact: true }).getByRole('link', { name: 'Overview' }).click()
+      await visitor.getByRole('link', { name: 'Operations insights' }).click()
+      const reportEvent = visitor.waitForEvent('download')
+      await button(visitor, 'Export operations CSV').click()
+      const report = await reportEvent
+      assert.match(await readFile(await report.path(), 'utf8'), /"Daily arrivals"/)
+      await visitor.getByRole('link', { name: 'Demo Visitor', exact: true }).click()
+      await visitor.getByRole('link', { name: 'Notifications', exact: true }).click()
+      await visitor.getByText('Visit scheduled within 24 hours', { exact: true }).first().waitFor()
+      await visitor.getByRole('link', { name: 'My visits', exact: true }).click()
+      await status(row(visitor, purpose), 'Checked out')
+      await button(row(visitor, purpose), 'View timeline').click()
+      const timeline = visitor.getByRole('dialog', { name: 'Visit timeline' })
+      await timeline.getByText('Digital pass issued', { exact: true }).waitFor()
+      await timeline.getByText('Visitor checked out', { exact: true }).waitFor()
+      await button(timeline, 'Close').click()
+      assert.equal(await row(visitor, allowed).count(), 0)
+      await visitor.getByRole('link', { name: 'Exit Demo Workspace' }).click()
+      await visitor.getByRole('link', { name: 'My visits', exact: true }).click()
+      await status(row(visitor, allowed), 'Checked out')
+      assert.equal(await row(visitor, purpose).count(), 0)
+      t.diagnostic('Demo ' + layout + ' workflow: ' + Math.round(performance.now() - started) + ' ms')
+      assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
     }
-    await visitor.getByRole('link', { name: 'My visits', exact: true }).click()
-    await button(row(visitor, purpose), 'View pass').click()
-    const pass = visitor.getByRole('dialog', { name: 'Visitor pass' })
-    await pass.getByRole('img', { name: 'Visitor pass QR code' }).waitFor()
-    const reference = await pass.locator('code').innerText()
-    const downloadEvent = visitor.waitForEvent('download')
-    await button(pass, 'Download pass').click()
-    const download = await downloadEvent
-    assert.equal(download.suggestedFilename(), `AccessFlow-pass-${reference}.png`)
-    await button(pass, 'Close').click()
-    await visitor.getByRole('link', { name: 'Demo Visitor Manager', exact: true }).click()
-    await visitor.getByRole('link', { name: 'Validate pass', exact: true }).click()
-    await labels(visitor, 'Upload QR image').setInputFiles({
-      name: download.suggestedFilename(), mimeType: 'image/png', buffer: await readFile(await download.path()),
-    })
-    await visitor.getByText('QR code captured.', { exact: false }).waitFor()
-    await button(visitor, 'Validate pass').click()
-    await button(visitor, 'Confirm check-in').click()
-    await visitor.getByText('Visitor checked in.', { exact: true }).waitFor()
-    await labels(visitor, 'Visit reference or QR code').fill(reference)
-    await button(visitor, 'Validate pass').click()
-    await visitor.getByText('This pass has already been used for check-in.', { exact: true }).waitFor()
-    await visitor.getByRole('link', { name: 'Visitor management', exact: true }).click()
-    await status(row(visitor, purpose), 'Checked in')
-    await confirm(visitor, row(visitor, purpose), 'Check out')
-    await visitor.getByRole('navigation', { name: 'Workspace', exact: true }).getByRole('link', { name: 'Overview' }).click()
-    await visitor.getByRole('link', { name: 'Operations insights' }).click()
-    const reportEvent = visitor.waitForEvent('download')
-    await button(visitor, 'Export operations CSV').click()
-    const report = await reportEvent
-    assert.match(await readFile(await report.path(), 'utf8'), /"Daily arrivals"/)
-    await visitor.getByRole('link', { name: 'Demo Visitor', exact: true }).click()
-    await visitor.getByRole('link', { name: 'Notifications', exact: true }).click()
-    await visitor.getByText('Visit scheduled within 24 hours', { exact: true }).waitFor()
-    await visitor.getByRole('link', { name: 'My visits', exact: true }).click()
-    await status(row(visitor, purpose), 'Checked out')
-    await button(row(visitor, purpose), 'View timeline').click()
-    const timeline = visitor.getByRole('dialog', { name: 'Visit timeline' })
-    await timeline.getByText('Digital pass issued', { exact: true }).waitFor()
-    await timeline.getByText('Visitor checked out', { exact: true }).waitFor()
-    await button(timeline, 'Close').click()
-    assert.equal(await row(visitor, allowed).count(), 0)
-    await visitor.getByRole('link', { name: 'Exit Demo Workspace' }).click()
-    await visitor.getByRole('link', { name: 'My visits', exact: true }).click()
-    await status(row(visitor, allowed), 'Checked out')
-    assert.equal(await row(visitor, purpose).count(), 0)
+    await visitor.setViewportSize(originalViewport)
     await visitor.goto(base + '/admin/visits')
     await visitor.waitForURL('**/visitor')
     await visitor.goto(base + '/admin/passes')
@@ -728,6 +739,56 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await outsider.clock.runFor(60_000)
     assert.equal(await picker.inputValue(), soon, 'An expired explicit choice must not be silently rescheduled')
     assert.equal(await picker.evaluate(input => input.validity.rangeUnderflow), true)
+  })
+
+  await stage('slow Firestore and absent pass records have explicit recovery states', async () => {
+    const slow = await adminContext.newPage()
+    try {
+      const listen = url => url.pathname.includes('Firestore/Listen/channel')
+      let delayedRequests = 0
+      await slow.route(listen, async route => {
+        delayedRequests++
+        await delay(600)
+        await route.continue()
+      })
+      await slow.goto(base + '/admin/passes')
+      await slow.getByRole('heading', { name: 'Validate visitor pass' }).waitFor()
+      assert.ok(delayedRequests > 0, 'Exercise a slow initial Firestore subscription')
+      await labels(slow, 'Visit reference or QR code').fill('NonexistentPass00001')
+      await button(slow, 'Validate pass').click()
+      await slow.getByRole('alert').getByText(/No (accessible )?visit matches this pass/).waitFor()
+      assert.equal(await button(slow, 'Confirm check-in').count(), 0)
+      await slow.goto(base + '/unrecognized-audit-route')
+      await slow.getByRole('heading', { name: /page isn.t here/i }).waitFor()
+    } finally { await slow.close() }
+  })
+
+  await stage('an expired remembered session cannot reopen the visitor workspace', async () => {
+    const context = await browser.newContext()
+    try {
+      const page = await context.newPage()
+      await page.goto(base + '/login')
+      await labels(page, 'Email address').fill(visitorEmail)
+      await page.locator('input[name=password]').fill(pw)
+      await page.getByRole('checkbox', { name: 'Remember me' }).check()
+      await button(page, 'Sign in').click()
+      await page.waitForURL('**/visitor')
+      const tokenRefresh = context.waitForEvent('request', {
+        predicate: request => request.method() === 'POST' && request.url().includes('/securetoken.googleapis.com/v1/token'),
+      })
+      await context.route(url => url.pathname.includes('/securetoken.googleapis.com/v1/token'), route => {
+        if (route.request().method() !== 'POST') return route.continue()
+        return route.fulfill({
+          status: 400, headers: { 'Access-Control-Allow-Origin': base },
+          json: { error: { code: 400, message: 'TOKEN_EXPIRED' } },
+        })
+      })
+      await page.clock.setSystemTime(new Date(Date.now() + 65 * 60_000))
+      await page.goto(base + '/visitor/history')
+      await tokenRefresh
+      await page.getByRole('heading', { name: /Welcome back|Could not load access/ }).waitFor()
+      assert.equal(await page.getByRole('table', { name: 'Your visits' }).count(), 0)
+    } finally { await context.close() }
   })
   assert.deepEqual(pageErrors, [], 'Browser should not have uncaught JS errors')
 })
