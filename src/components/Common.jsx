@@ -1,6 +1,7 @@
 import { AlertCircle, ArrowLeft, DoorOpen, Inbox, LoaderCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { statusLabels } from '../services/visits';
+import { ThemeToggle } from './ThemeToggle';
 
 export function Brand({ to = '/' }) {
   return <Link className="brand" to={to}>
@@ -43,7 +44,10 @@ export function PageHeader({ eyebrow, title, description, action, back }) {
 
 export function PublicHeader({ children }) {
   return <header className="public-header">
-    <div className="public-header-inner"><Brand /><nav aria-label="Main">{children}</nav></div>
+    <div className="public-header-inner"><Brand /><div className="public-header-actions">
+      {children && <nav aria-label="Main">{children}</nav>}
+      <ThemeToggle />
+    </div></div>
   </header>;
 }
 
