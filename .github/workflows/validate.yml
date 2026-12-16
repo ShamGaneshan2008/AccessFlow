@@ -31,6 +31,7 @@ jobs:
       - run: npm run lint
       - run: node --experimental-test-coverage --test tests/utilities.test.js
       - run: npm run test:rules
+      - run: npm run test:audit:load
       - name: Run browser tests without publishing emulator email codes
         shell: bash
         run: |
