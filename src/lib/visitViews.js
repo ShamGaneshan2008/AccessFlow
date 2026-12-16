@@ -1,11 +1,22 @@
 import { asDate, dayKey } from './time.js';
-import { approvalExpired } from './visitLifecycle.js';
+import { passRejection } from './passReference.js';
 
 const dayMilliseconds = 86_400_000;
 
+export function filterVisits(visits, status, date, search) {
+  const searchText = search.trim();
+  const term = searchText.toLocaleLowerCase('en-IN');
+  return visits.filter(visit =>
+    (!status || visit.status === status) &&
+    (!date || dayKey(visit.scheduledAt) === date) &&
+    (!term || visit.id === searchText || [visit.visitorName, visit.host, visit.purpose]
+      .some(value => typeof value === 'string' && value.toLocaleLowerCase('en-IN').includes(term))),
+  );
+}
+
 export function canShowPass(visit, fromCache) {
-  return Boolean(visit && !fromCache && !visit.syncing && (visit.status === 'checked_in'
-    || (visit.status === 'approved' && !approvalExpired(visit.scheduledAt))));
+  return Boolean(visit && !fromCache && !visit.syncing && asDate(visit.scheduledAt)
+    && (visit.status === 'checked_in' || !passRejection(visit)));
 }
 
 export function weeklyTraffic(visits, now) {
