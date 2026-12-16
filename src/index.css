@@ -249,6 +249,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .topbar-date svg { color: var(--muted); }
 .timezone-pill { border-radius: 5px; color: var(--blue-text); background: var(--blue-back); padding: 3px 5px; font-weight: 760; font-size: .68rem; }
 .account { min-width: 0; display: flex; align-items: center; gap: 9px; }
+.switch-workspace { min-height: 38px; }
 .account-avatar { width: 35px; height: 35px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 50%; background: var(--blue-back); color: var(--blue-text); font-size: .91rem; font-weight: 760; }
 .account-label { margin-right: 5px; min-width: 0; }
 .account-label strong, .account-label span { display: block; max-width: 150px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
@@ -452,6 +453,10 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
   .record-header { flex-wrap: wrap; gap: 4px; }
   .panel-link { min-height: 34px; }
   .form-grid, .request-aside ol { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 530px) {
+  .topbar { flex-wrap: wrap; }
+  .topbar .account { flex-wrap: wrap; }
 }
 @media (max-width: 360px) {
   .public-header-inner { flex-wrap: wrap; gap: 0 10px; padding-block: 8px; }
