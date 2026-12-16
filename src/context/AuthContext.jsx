@@ -100,8 +100,8 @@ export function AuthProvider({ children }) {
     }
   }
 
-  async function resendVerification() {
-    const sentAt = await requestVerification(user);
+  async function resendVerification(manager) {
+    const sentAt = await requestVerification(user, manager);
     setLastVerification({ uid, sentAt });
   }
 
