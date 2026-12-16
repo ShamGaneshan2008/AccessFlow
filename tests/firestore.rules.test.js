@@ -214,6 +214,22 @@ test('visitor can query owned visits, not the full collection or other visitor r
   await assertFails(getDocs(query(collection(db, 'visits'), where('visitorId', '==', bob))));
 });
 
+test('revoking a visitor role also revokes own visit, audit and slot reads', async () => {
+  const db = actor(alice);
+  const reference = doc(collection(db, 'visits'));
+  await assertSucceeds(requestBatch(db, alice, newVisit(alice, { schemaVersion: 2 }), reference).commit());
+  const audit = collection(reference, 'audit');
+  const slot = doc(db, 'visitSlots', alice, 'minutes', String(future.toMillis()));
+  await assertSucceeds(getDocs(audit));
+  await assertSucceeds(getDoc(slot));
+  await env.withSecurityRulesDisabled(context => updateDoc(profileRef(context.firestore(), alice), { role: deleteField() }));
+  await assertFails(getDoc(reference));
+  await assertFails(getDocs(query(collection(db, 'visits'), where('visitorId', '==', alice))));
+  await assertFails(getDocs(audit));
+  await assertFails(getDoc(slot));
+  await assertSucceeds(getDoc(doc(actor(admin), reference.path)));
+});
+
 test('visitor can submit a valid pending request with multiline purpose and empty optional fields', async () => {
   const db = actor(alice);
   const reference = doc(collection(db, 'visits'));
