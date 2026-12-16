@@ -25,7 +25,7 @@ export function Settings() {
     finally { setBusy(false); }
   }
   return <>
-    <PageHeader eyebrow="YOUR ACCOUNT" title="Profile & settings" description="Keep your account details up to date." />
+    <PageHeader eyebrow="YOUR ACCOUNT" title="Profile and settings" description="Keep your account details up to date." />
     <div className="request-layout">
       <section className="form-panel" aria-labelledby="profile-heading">
         <header className="record-header"><div><h2 id="profile-heading">Personal details</h2><p>Your name is used for new visit requests. Existing records keep their original details.</p></div></header>
@@ -41,8 +41,8 @@ export function Settings() {
       <aside className="request-aside">
         {photo ? <img className="profile-photo" src={photo} alt="Account profile" width="56" height="56" referrerPolicy="no-referrer" />
           : <div className="tile-icon"><ShieldCheck size={22} aria-hidden /></div>}
-        <h2>Workspace settings</h2>
-        <dl className="settings-details"><dt>Access role</dt><dd>{role === 'admin' ? 'Administrator' : 'Visitor'}</dd><dt>Time zone</dt><dd>Indian Standard Time (IST)</dd><dt>Account security</dt><dd>Use the Sign out button when you finish on a shared device.</dd></dl>
+        <h2>Account settings</h2>
+        <dl className="settings-details"><dt>Access role</dt><dd>{role === 'admin' ? 'Visitor Manager' : 'Visitor'}</dd><dt>Time zone</dt><dd>Indian Standard Time (IST)</dd><dt>Account security</dt><dd>Sign out to switch accounts.</dd></dl>
       </aside>
     </div>
     <AccountSecurity user={user} />
