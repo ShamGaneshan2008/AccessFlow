@@ -22,8 +22,8 @@ const actions = {
   expired: { label: 'Mark expired', title: 'Mark the approval expired?', success: 'Approval marked expired.', description: 'The scheduled time and arrival grace period have passed. Mark this visit as a no-show.', icon: Clock3 },
 };
 
-function availableActions(visit, admin, now) {
-  if (visit.syncing) return [];
+function availableActions(visit, admin, now, fromCache) {
+  if (visit.syncing || fromCache) return [];
   const options = transitions[admin ? 'admin' : 'visitor'][visit.status] ?? [];
   if (admin && visit.status === 'approved') return [approvalExpired(visit.scheduledAt, now) ? 'expired' : 'checked_in'];
   return options;
@@ -137,14 +137,14 @@ export function VisitTable({ visits, admin = false, emptyTitle, emptyText, empty
               {allowActions && <td role="cell" className="cell-actions">
                 <span className="mobile-cell-label" aria-hidden="true">Actions</span>
                 <div className="action-buttons">
-                  {availableActions(visit, admin, now.getTime()).map(status => {
+                  {availableActions(visit, admin, now.getTime(), fromCache).map(status => {
                     const ActionIcon = actions[status].icon;
                     return <button type="button" className={`button small ${actions[status].danger ? 'danger-outline' : 'secondary'}`} key={status} onClick={() => {
                       setSuccess('');
                       setSelection({ visit, status });
                     }}><ActionIcon size={15} aria-hidden="true" />{actions[status].label}</button>;
                   })}
-                  {availableActions(visit, admin, now.getTime()).length === 0 && <span className="cell-detail">No actions</span>}
+                  {availableActions(visit, admin, now.getTime(), fromCache).length === 0 && <span className="cell-detail">No actions</span>}
                 </div>
               </td>}
             </tr>)}
