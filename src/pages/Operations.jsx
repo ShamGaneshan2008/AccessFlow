@@ -22,13 +22,13 @@ function minutes(value) {
 }
 
 export default function Operations() {
-  const { now } = useOutletContext();
+  const { now, base } = useOutletContext();
   const { visits, loading, error, fromCache, retry, confirmedAt } = useContext(VisitsContext);
   const analysis = useMemo(() => loading || error || fromCache ? null : {
     summary: visitorAnalytics(visits, now), schedule: scheduleInsights(visits, now),
   }, [visits, now, loading, error, fromCache]);
   const heading = <PageHeader title="Operations insights" description="Review traffic, scheduling conflicts and overdue visits."
-    action={<Link className="button secondary" to="/admin/visits">Manage visits</Link>} />;
+    action={<Link className="button secondary" to={base + '/visits'}>Manage visits</Link>} />;
   if (loading) return <>{heading}<Loading>Loading operations insights…</Loading></>;
   if (!analysis) return <>{heading}<Feedback>{error || 'A confirmed Firestore snapshot is required to show insights.'}</Feedback>
     <button className="button secondary" type="button" onClick={retry}>Refresh records</button></>;
@@ -52,13 +52,13 @@ export default function Operations() {
         <div><dt>Duplicate visitor and minute records</dt><dd>{schedule.duplicates.length}</dd></div>
       </dl>
       <ul className="insight-list">{[...schedule.overdue.map(visit => [visit, 'Confirm departure']), ...schedule.pending.map(visit => [visit, 'Review request']), ...schedule.duplicates.map(visit => [visit, 'Compare duplicate records'])].slice(0, 8).map(([visit, label]) =>
-        <li key={`${visit.id}:${label}`}><Link to={`/admin/visits?reference=${encodeURIComponent(visit.id)}`}>{label}</Link> · {visit.host} · {formatStamp(visit.scheduledAt)} IST</li>)}</ul>
+        <li key={`${visit.id}:${label}`}><Link to={`${base}/visits?reference=${encodeURIComponent(visit.id)}`}>{label}</Link> · {visit.host} · {formatStamp(visit.scheduledAt)} IST</li>)}</ul>
     </Panel>
     <Panel title="Scheduling conflicts">
       <p>Conflicts assume a 30-minute appointment for each pending or approved visit with the same host. Suggested times account for recorded bookings. Confirm host availability before rescheduling.</p>
       {schedule.conflicts.length ? <ul className="insight-list">{schedule.conflicts.slice(0, 8).map(({ first, second, alternative }) =>
         <li key={second.id}>{second.host} has overlapping requests at {formatStamp(first.scheduledAt)} and {formatStamp(second.scheduledAt)} IST.
-          {' '}Consider {formatStamp(alternative)} IST. <Link to={`/admin/visits?reference=${encodeURIComponent(second.id)}`}>Review request</Link></li>)}</ul>
+          {' '}Consider {formatStamp(alternative)} IST. <Link to={`${base}/visits?reference=${encodeURIComponent(second.id)}`}>Review request</Link></li>)}</ul>
         : <p>No overlapping upcoming appointments were found.</p>}
       {schedule.conflicts.length > 8 && <p>Showing 8 of {schedule.conflicts.length} conflicts.</p>}
     </Panel>
