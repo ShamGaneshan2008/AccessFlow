@@ -3,7 +3,7 @@ import { subscribeVisits } from '../services/visits';
 
 export const VisitsContext = createContext(null);
 
-export function VisitsProvider({ uid, role, enabled = true, children }) {
+export function VisitsProvider({ uid, role, demo, enabled = true, children }) {
   const [state, setState] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const subscription = `${uid}:${role}:${attempt}`;
@@ -16,7 +16,7 @@ export function VisitsProvider({ uid, role, enabled = true, children }) {
         subscription, visits: [], error: 'Waiting for Firestore. Check your connection and try refreshing the records.',
       });
     }, 12000);
-    const stop = subscribeVisits(uid, role, (visits, fromCache) => {
+    const stop = subscribeVisits(uid, role, demo, (visits, fromCache) => {
       if (fromCache && !receivedServer) return;
       if (!fromCache) {
         receivedServer = true;
@@ -29,7 +29,7 @@ export function VisitsProvider({ uid, role, enabled = true, children }) {
       setState({ subscription, visits: [], error: 'Could not load visit records. Check your connection or access and try again.' });
     });
     return () => { clearTimeout(offlineTimer); stop(); };
-  }, [uid, role, subscription, enabled]);
+  }, [uid, role, demo, subscription, enabled]);
   const current = enabled && state?.subscription === subscription ? state : null;
   return (
     <VisitsContext.Provider value={{
