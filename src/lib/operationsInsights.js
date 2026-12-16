@@ -3,9 +3,10 @@ import { approvalExpired } from './visitLifecycle.js';
 
 const minute = 60_000;
 const day = 1_440 * minute;
-const appointment = 30 * minute;
+const appointmentLength = visit => (visit.expectedMinutes ?? 30) * minute;
+export const expectedStay = visit => (visit.expectedMinutes ?? 120) * minute;
 const mean = values => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-const hostKey = host => host.trim().toLocaleLowerCase('en-IN');
+const hostKey = host => (host ?? '').trim().toLowerCase();
 
 export function scheduleInsights(visits, now) {
   const current = now.getTime();
@@ -19,8 +20,8 @@ export function scheduleInsights(visits, now) {
     const scheduled = asDate(visit.scheduledAt)?.getTime();
     const entered = asDate(visit.checkedInAt)?.getTime();
     const created = asDate(visit.createdAt)?.getTime();
-    if (visit.status === 'checked_in' && entered != null && current - entered >= 120 * minute) overdue.push(visit);
-    if (visit.status === 'pending' && created != null && current - created >= day) pending.push(visit);
+    if (visit.status === 'checked_in' && entered != null && current - entered >= expectedStay(visit)) overdue.push(visit);
+    if (visit.status === 'pending' && ((created != null && current - created >= day) || (scheduled != null && scheduled <= current))) pending.push(visit);
     if (scheduled == null) continue;
     const slot = `${visit.visitorId}:${Math.floor(scheduled / minute)}`;
     if (slots.has(slot)) duplicates.push(visit);
@@ -28,23 +29,26 @@ export function scheduleInsights(visits, now) {
     if (scheduled >= current && ['pending', 'approved'].includes(visit.status)) {
       const host = hostKey(visit.host);
       const bookings = byHost.get(host) ?? [];
-      bookings.push({ scheduled, visit });
+      bookings.push({ scheduled, end: scheduled + appointmentLength(visit), visit });
       byHost.set(host, bookings);
     }
   }
 
   for (const bookings of byHost.values()) {
     bookings.sort((a, b) => a.scheduled - b.scheduled);
-    const nextGaps = Array(bookings.length);
-    for (let index = bookings.length - 1; index >= 0; index--) {
-      const end = bookings[index].scheduled + appointment;
-      nextGaps[index] = !bookings[index + 1] || bookings[index + 1].scheduled >= end + appointment ? end : nextGaps[index + 1];
-    }
+    let covering = bookings[0];
     for (let index = 1; index < bookings.length; index++) {
-      const first = bookings[index - 1];
       const next = bookings[index];
-      if (next.scheduled - first.scheduled >= appointment) continue;
-      conflicts.push({ first: first.visit, second: next.visit, alternative: new Date(nextGaps[index]) });
+      if (next.scheduled < covering.end) {
+        let available = Math.max(covering.end, next.end);
+        const duration = appointmentLength(next.visit);
+        for (const booking of bookings.slice(index + 1)) {
+          if (available + duration <= booking.scheduled) break;
+          available = Math.max(available, booking.end);
+        }
+        conflicts.push({ first: covering.visit, second: next.visit, alternative: new Date(available) });
+      }
+      if (next.end > covering.end) covering = next;
     }
   }
   return { conflicts, duplicates, overdue, pending };
@@ -63,6 +67,9 @@ export function visitorAnalytics(visits, now) {
   let cancellations = 0;
   let noShows = 0;
   let awaitingExpiry = 0;
+  let occupancy = 0;
+  let approved = 0;
+  let rejected = 0;
   let oldest = Infinity;
   for (const visit of visits) {
     if (visit.syncing) continue;
@@ -71,17 +78,22 @@ export function visitorAnalytics(visits, now) {
     const created = asDate(visit.createdAt);
     const reviewed = asDate(visit.reviewedAt);
     const scheduled = dayLookup.get(dayKey(visit.scheduledAt));
+    if (visit.status === 'checked_in') occupancy++;
     if (scheduled && visit.status === 'cancelled') cancellations++;
     if (scheduled && visit.status === 'expired') noShows++;
     if (scheduled && visit.status === 'approved' && approvalExpired(visit.scheduledAt, now.getTime())) awaitingExpiry++;
-    if (created && reviewed && reviewed >= created && dayLookup.has(dayKey(reviewed))) turnaround.push((reviewed - created) / minute);
+    if (reviewed && reviewed <= now && dayLookup.has(dayKey(reviewed))) {
+      if (visit.status === 'rejected') rejected++;
+      else approved++;
+      if (created && reviewed >= created) turnaround.push((reviewed - created) / minute);
+    }
     const bucket = dayLookup.get(dayKey(arrived));
     if (!arrived || arrived.getTime() > now.getTime() || !bucket) continue;
     oldest = Math.min(oldest, arrived.getTime());
     bucket.arrivals++;
     hourly[Number(hourFormat.format(arrived))]++;
     const key = hostKey(visit.host);
-    const department = departments.get(key) ?? { label: visit.host.trim(), arrivals: 0 };
+    const department = departments.get(key) ?? { label: visit.host?.trim() || 'Unspecified', arrivals: 0 };
     department.arrivals++;
     departments.set(key, department);
     if (departed && departed >= arrived) durations.push((departed - arrived) / minute);
@@ -113,5 +125,10 @@ export function visitorAnalytics(visits, now) {
   }
   return { days, weeks, months: Array.from(months, ([month, arrivals]) => ({ month, arrivals })).reverse(),
     hourly, departments: [...departments.values()].sort((a, b) => b.arrivals - a.arrivals),
-    averageDuration: mean(durations), averageApproval: mean(turnaround), cancellations, noShows, awaitingExpiry, forecast };
+    averageDuration: mean(durations), averageApproval: mean(turnaround), occupancy, approved, rejected, cancellations, noShows, awaitingExpiry, forecast };
+}
+
+export function visitRejectionRates({ approved, rejected }) {
+  const reviewed = approved + rejected;
+  return reviewed ? { approved: Math.round(100 * approved / reviewed), rejected: Math.round(100 * rejected / reviewed) } : null;
 }
