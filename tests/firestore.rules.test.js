@@ -22,6 +22,23 @@ const actor = (uid, verified = true) => env.authenticatedContext(uid, { email: e
 const anonymous = () => env.unauthenticatedContext().firestore();
 const profileRef = (db, uid) => doc(db, 'users', uid);
 const visitRef = (db, id = 'alice-visit') => doc(db, 'visits', id);
+const managerRequestRef = (db, uid = alice) => doc(db, 'managerRequests', uid);
+
+function managerRequest(uid = alice, overrides = {}) {
+  return { displayName: 'Demo User', email: exampleEmail(uid), note: 'Reception duties', status: 'pending',
+    createdAt: serverTimestamp(), reviewedAt: null, reviewedBy: null, ...overrides };
+}
+
+function managerDecision(status = 'approved', reviewer = admin) {
+  return { status, reviewedBy: reviewer, reviewedAt: serverTimestamp() };
+}
+
+function promote(db, target, reviewer, decision = 'approved') {
+  const batch = writeBatch(db);
+  batch.update(managerRequestRef(db, target), managerDecision(decision, reviewer));
+  batch.update(profileRef(db, target), { role: 'admin', managerApprovedAt: serverTimestamp() });
+  return batch.commit();
+}
 
 function profile(uid, overrides = {}) {
   return { email: exampleEmail(uid), displayName: 'Demo User', role: 'visitor',
@@ -94,6 +111,48 @@ beforeEach(async () => {
 });
 
 after(async () => { await env?.cleanup(); });
+
+test('only a verified visitor can file one manager access request for their own UID', async () => {
+  const visitor = actor(alice);
+  await assertFails(setDoc(managerRequestRef(actor(alice, false)), managerRequest()));
+  await assertFails(setDoc(managerRequestRef(visitor, bob), managerRequest(bob)));
+  await assertFails(setDoc(managerRequestRef(visitor), managerRequest(alice, { email: exampleEmail(admin) })));
+  await assertFails(setDoc(managerRequestRef(visitor), managerRequest(alice, { status: 'approved' })));
+  await assertSucceeds(setDoc(managerRequestRef(visitor), managerRequest()));
+  await assertFails(setDoc(managerRequestRef(visitor), managerRequest()));
+  await assertSucceeds(getDoc(managerRequestRef(visitor)));
+  await assertFails(getDoc(managerRequestRef(actor(bob))));
+  await assertFails(getDocs(collection(visitor, 'managerRequests')));
+  await assertSucceeds(getDocs(collection(actor(admin), 'managerRequests')));
+  await assertFails(deleteDoc(managerRequestRef(actor(admin))));
+});
+
+test('approval requires another verified manager and atomically grants the matching UID role', async () => {
+  const visitor = actor(alice);
+  const reviewer = actor(admin);
+  await assertSucceeds(setDoc(managerRequestRef(visitor), managerRequest()));
+  await assertFails(promote(visitor, alice, alice));
+  await assertFails(promote(actor(admin, false), alice, admin));
+  await assertFails(updateDoc(managerRequestRef(reviewer), managerDecision()));
+  await assertFails(updateDoc(profileRef(reviewer, alice), { role: 'admin', managerApprovedAt: serverTimestamp() }));
+  await assertFails(promote(reviewer, alice, bob));
+  await assertSucceeds(promote(reviewer, alice, admin));
+  assert.equal((await getDoc(managerRequestRef(visitor))).get('status'), 'approved');
+  assert.equal((await getDoc(profileRef(visitor, alice))).get('role'), 'admin');
+  await assertFails(promote(reviewer, alice, admin));
+});
+
+test('managers cannot approve their own pending requests or grant access on rejection', async () => {
+  const reviewer = actor(admin);
+  await env.withSecurityRulesDisabled(context => setDoc(managerRequestRef(context.firestore(), admin), managerRequest(admin)));
+  await assertFails(updateDoc(managerRequestRef(reviewer, admin), managerDecision('rejected')));
+  await assertFails(promote(reviewer, admin, admin));
+  await assertSucceeds(setDoc(managerRequestRef(actor(bob), bob), managerRequest(bob)));
+  await assertFails(promote(reviewer, bob, admin, 'rejected'));
+  await assertSucceeds(updateDoc(managerRequestRef(reviewer, bob), managerDecision('rejected')));
+  await assertFails(promote(reviewer, bob, admin));
+  assert.equal((await getDoc(profileRef(actor(bob), bob))).get('role'), 'visitor');
+});
 
 test('anonymous sessions cannot read profiles or visits or write', async () => {
   const db = anonymous();
