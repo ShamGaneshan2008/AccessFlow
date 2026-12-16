@@ -24,7 +24,8 @@ function Metric({ icon: Icon, label, count, tone, detail }) {
 }
 
 function NewVisitLink({ label = 'New visit request' }) {
-  return <Link className="button primary" to="/visitor/new"><Plus size={18} aria-hidden="true" />{label}</Link>;
+  const { base } = useOutletContext();
+  return <Link className="button primary" to={base + '/new'}><Plus size={18} aria-hidden="true" />{label}</Link>;
 }
 
 function RecordPanel({ title, description, children, next }) {
@@ -35,6 +36,7 @@ function RecordPanel({ title, description, children, next }) {
 }
 
 export function VisitorDashboard() {
+  const { base } = useOutletContext();
   const { profile } = useContext(AuthContext);
   const { visits, loading, error } = useContext(VisitsContext);
   const counts = loading || error ? null : {
@@ -53,7 +55,7 @@ export function VisitorDashboard() {
       <Metric icon={CheckCircle2} tone="green" label="Completed" count={counts?.completed} detail="Visits you checked out of" />
     </div>
     <RecordPanel title="Recent visits" description="Your latest visit requests and their current status."
-      next={<Link className="text-button panel-link" to="/visitor/history">View history <ArrowRight size={16} aria-hidden="true" /></Link>}>
+      next={<Link className="text-button panel-link" to={base + '/history'}>View history <ArrowRight size={16} aria-hidden="true" /></Link>}>
       <VisitTable visits={visits.slice(0, 6)} emptyTitle="No visit requests yet" emptyText="Request a visit to see its progress here."
         emptyAction={<NewVisitLink label="Request a visit" />} allowActions={false} />
     </RecordPanel>
@@ -62,7 +64,7 @@ export function VisitorDashboard() {
 
 export function VisitHistory() {
   const { visits } = useContext(VisitsContext);
-  const { now } = useOutletContext();
+  const { now, base } = useOutletContext();
   const [view, setView] = useState('all');
   const visible = visits.filter(visit => view === 'all' || (view === 'upcoming' ? isUpcomingVisit(visit, now) : !isUpcomingVisit(visit, now)));
   const { pathname, search, hash, state } = useLocation();
@@ -83,7 +85,7 @@ export function VisitHistory() {
       action={<NewVisitLink />} />
     {showConfirmation && <Feedback kind="success">{showConfirmation === 'existing' ? 'This request already exists in your visit history.' : 'Visit request submitted. Its progress will appear here.'}</Feedback>}
     <RecordPanel title="Visit history" description="Only you and authorized administrators can see these requests."
-      next={<Link className="text-button panel-link" to="/visitor/archive">Browse archive <ArrowRight size={16} aria-hidden="true" /></Link>}>
+      next={<Link className="text-button panel-link" to={base + '/archive'}>Browse archive <ArrowRight size={16} aria-hidden="true" /></Link>}>
       <div className="view-options" role="group" aria-label="Visit period">
         {[['all', 'All visits'], ['upcoming', 'Upcoming & active'], ['previous', 'Previous visits']].map(([value, label]) => <button type="button" key={value} className={`button small ${view === value ? 'primary' : 'secondary'}`} aria-pressed={view === value} onClick={() => setView(value)}>{label}</button>)}
       </div>
@@ -94,6 +96,7 @@ export function VisitHistory() {
 }
 
 export function NewVisit() {
+  const { base, demo } = useOutletContext();
   const { user, profile } = useContext(AuthContext);
   const navigate = useNavigate();
   const [minimumTime, setMinimumTime] = useState(() => nextVisitTime());
@@ -149,8 +152,8 @@ export function NewVisit() {
     setBusy(true);
     submissionInProgress.current = true;
     try {
-      const { reused } = await createVisit(user.uid, { ...fields, scheduledAt });
-      navigate('/visitor/history', { replace: true, state: { submitted: reused ? 'existing' : 'new' } });
+      const { reused } = await createVisit(user.uid, { ...fields, scheduledAt }, demo);
+      navigate(base + '/history', { replace: true, state: { submitted: reused ? 'existing' : 'new' } });
     } catch (failure) {
       setError(visitErrorMessage(failure));
     } finally {
@@ -159,7 +162,7 @@ export function NewVisit() {
     }
   }
   return <>
-    <PageHeader back="/visitor" eyebrow="VISITOR WORKSPACE" title="New visit request" description="Tell the security team who you’re visiting and when you’d like to arrive." />
+    <PageHeader back={base} eyebrow="VISITOR WORKSPACE" title="New visit request" description="Tell the security team who you’re visiting and when you’d like to arrive." />
     <div className="request-layout">
       <section className="form-panel" aria-labelledby="request-details">
         <div className="record-header"><div><h2 id="request-details">Visit details</h2><p>Fields marked optional can be left blank.</p></div></div>
@@ -174,7 +177,7 @@ export function NewVisit() {
           <label>Requested date and time<input name="scheduledAt" type="datetime-local" min={minimumTime} step={60} value={fields.scheduledAt} onFocus={() => setMinimumTime(nextVisitTime())} onChange={update} required aria-describedby="timezone-help" /></label>
           <p className="field-hint" id="timezone-help">Choose a future time in IST (Asia/Kolkata). Past dates and times are unavailable.</p>
           <label>Purpose<textarea name="purpose" value={fields.purpose} maxLength={limits.purpose} onChange={update} required rows={4} /></label>
-          <div className="form-actions"><Link className="button secondary" to="/visitor">Back</Link>
+          <div className="form-actions"><Link className="button secondary" to={base}>Back</Link>
             <button type="submit" className="button primary" disabled={busy}>
               <CalendarPlus size={18} aria-hidden="true" /> {busy ? 'Submitting…' : 'Submit request'}
             </button>
@@ -196,12 +199,12 @@ export function NewVisit() {
 
 export function AdminDashboard() {
   const { visits, error, loading } = useContext(VisitsContext);
-  const { now } = useOutletContext();
+  const { now, base } = useOutletContext();
   const counts = loading || error ? null : visitMetrics(visits, dayKey(now));
   const activity = recentActivity(visits);
   return <>
     <PageHeader eyebrow="SECURITY OVERVIEW" title="Visitor operations" description="Review requests, monitor occupancy, and track arrivals and departures." action={
-      <Link className="button primary" to="/admin/visits"><ClipboardList size={18} aria-hidden="true" />Manage visits</Link>
+      <Link className="button primary" to={base + '/visits'}><ClipboardList size={18} aria-hidden="true" />Manage visits</Link>
     } />
     <div className="metric-grid" aria-label="Visitor statistics">
       <Metric icon={CalendarDays} tone="blue" label="Requests today" count={counts?.requested} detail="Scheduled for today, IST" />
@@ -209,12 +212,12 @@ export function AdminDashboard() {
       <Metric icon={DoorOpen} tone="green" label="Currently inside" count={counts?.inside} detail="Checked in, all dates" />
       <Metric icon={CheckCircle2} tone="violet" label="Completed today" count={counts?.completed} detail="Checked out today, IST" />
     </div>
-    <p><Link className="text-button" to="/admin/insights">Operations insights <ArrowRight size={16} aria-hidden="true" /></Link></p>
+    <p><Link className="text-button" to={base + '/insights'}>Operations insights <ArrowRight size={16} aria-hidden="true" /></Link></p>
     <RecordPanel title="Visitor traffic" description="Arrivals and departures over the last seven days, including today (IST).">
       <TrafficChart now={now} />
     </RecordPanel>
     <RecordPanel title="Recent requests" description="Your latest visit requests, newest first."
-      next={<Link className="text-button panel-link" to="/admin/visits">View all visits <ArrowRight size={16} aria-hidden="true" /></Link>}>
+      next={<Link className="text-button panel-link" to={base + '/visits'}>View all visits <ArrowRight size={16} aria-hidden="true" /></Link>}>
       <VisitTable visits={visits.slice(0, 8)} admin emptyTitle="No visit requests yet" emptyText="Visitor requests will appear here as soon as they’re submitted." />
     </RecordPanel>
     <RecordPanel title="Recent activity" description="The latest requests, decisions, arrivals and departures.">
@@ -226,6 +229,7 @@ export function AdminDashboard() {
 }
 
 export function ManageVisits() {
+  const { base } = useOutletContext();
   const { visits, loading, error } = useContext(VisitsContext);
   const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState('');
@@ -245,7 +249,7 @@ export function ManageVisits() {
   }
   return <>
     <PageHeader eyebrow="SECURITY WORKSPACE" title="Visitor management" description="Review requests, check visitors in and out, and search the complete record." action={<div className="action-buttons">
-      <Link className="button secondary" to="/admin/archive">Browse archive</Link>
+      <Link className="button secondary" to={base + '/archive'}>Browse archive</Link>
       <button type="button" className="button secondary" disabled={loading || Boolean(error) || filtered.length === 0} onClick={() => downloadVisitsCsv(filtered, `accessflow-visits-${dayKey(new Date())}.csv`)}><Download size={17} aria-hidden />Export CSV</button>
     </div>} />
     <RecordPanel title="All visits" description="Manage requests from approval through check-out.">
