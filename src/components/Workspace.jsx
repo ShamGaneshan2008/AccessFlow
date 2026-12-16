@@ -95,6 +95,7 @@ const adminNav = [
   { path: '/inside', label: 'Visitors currently inside', icon: DoorOpen },
   { path: '/history', label: 'Visit history', icon: History },
   { path: '/insights', label: 'Analytics', icon: BarChart3 },
+  { path: '/manager-access', label: 'Manager access requests', icon: ShieldCheck },
 ];
 const demoAdminNav = [
   overview,
@@ -148,7 +149,7 @@ export function Workspace({ role, demo }) {
   const roleLabel = admin ? 'Visitor Manager' : 'Visitor';
   const accountLabel = accountRole === 'admin' ? 'Visitor Manager' : 'Visitor';
   const RoleIcon = admin ? ShieldCheck : UserRound;
-  const needsVisits = !/\/(new|settings|archive|passes)\/?$/i.test(pathname);
+  const needsVisits = !/\/(new|settings|archive|passes|manager-access)\/?$/i.test(pathname);
   const requestedReference = pathname.replace(/\/$/, '') === base + '/visits'
     ? new URLSearchParams(search).get('reference') : null;
   const reference = /^[A-Za-z0-9_-]{1,100}$/.test(requestedReference ?? '') ? requestedReference : null;
