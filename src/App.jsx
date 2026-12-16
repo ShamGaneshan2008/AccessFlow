@@ -7,6 +7,7 @@ import { AuthPage, Landing, MissingPage, PortalSelection, SetupRequired } from '
 import { firebaseSetupError, usingEmulators } from './lib/firebase';
 import { Settings } from './pages/Settings';
 import { EmailAction, ForgotPassword, VerifyEmail } from './pages/EmailActions';
+import { ManagerAccessReview, RequestManagerAccess } from './pages/ManagerAccess';
 
 const Notifications = lazy(() => import('./pages/Notifications'));
 const Operations = lazy(() => import('./pages/Operations'));
@@ -37,6 +38,7 @@ function workspaceRoutes(role, demo = false) {
           <Route path="approved" element={<ManageVisits key="approved" queue="approved" />} />
           <Route path="inside" element={<ManageVisits key="inside" queue="checked_in" />} />
           <Route path="history" element={<ManageVisits key="history" queue="history" />} />
+          <Route path="manager-access" element={<ManagerAccessReview />} />
         </>}
         <Route path="passes" element={<PassScanner />} />
         <Route path="insights" element={<Operations />} />
@@ -61,6 +63,7 @@ export default function App() {
         <Route path="login" element={<LoginEntry />} />
         <Route path="visitor/login" element={<AuthPage key="visitor" />} />
         <Route path="manager/login" element={<AuthPage key="manager" manager />} />
+        <Route path="manager/access" element={<RequestManagerAccess />} />
         <Route path="register" element={<Navigate to="/visitor/login?mode=register" replace />} />
         <Route path="forgot-password" element={<ForgotPassword />} />
         <Route path="verify-email" element={<VerifyEmail />} />
