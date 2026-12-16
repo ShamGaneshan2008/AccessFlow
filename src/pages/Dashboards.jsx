@@ -103,7 +103,7 @@ export function NewVisit() {
   const timeEdited = useRef(false);
   const submissionInProgress = useRef(false);
   const [fields, setFields] = useState(() => ({
-    visitorName: profile.displayName ?? '', contactNumber: '', organisation: '', host: '', purpose: '', scheduledAt: minimumTime,
+    visitorName: profile.displayName ?? '', contactNumber: '', organisation: '', host: '', purpose: '', scheduledAt: minimumTime, expectedMinutes: '30',
   }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -152,7 +152,7 @@ export function NewVisit() {
     setBusy(true);
     submissionInProgress.current = true;
     try {
-      const { reused } = await createVisit(user.uid, { ...fields, scheduledAt }, demo);
+      const { reused } = await createVisit(user.uid, { ...fields, scheduledAt, expectedMinutes: Number(fields.expectedMinutes) }, demo);
       navigate(base + '/history', { replace: true, state: { submitted: reused ? 'existing' : 'new' } });
     } catch (failure) {
       setError(visitErrorMessage(failure));
@@ -176,6 +176,8 @@ export function NewVisit() {
           </div>
           <label>Requested date and time<input name="scheduledAt" type="datetime-local" min={minimumTime} step={60} value={fields.scheduledAt} onFocus={() => setMinimumTime(nextVisitTime())} onChange={update} required aria-describedby="timezone-help" /></label>
           <p className="field-hint" id="timezone-help">Choose a future time in IST (Asia/Kolkata). Past dates and times are unavailable.</p>
+          <label>Expected visit duration (minutes)<input name="expectedMinutes" type="number" min={limits.minimumDuration}
+            max={limits.maximumDuration} step="1" value={fields.expectedMinutes} onChange={update} required /></label>
           <label>Purpose<textarea name="purpose" value={fields.purpose} maxLength={limits.purpose} onChange={update} required rows={4} /></label>
           <div className="form-actions"><Link className="button secondary" to={base}>Back</Link>
             <button type="submit" className="button primary" disabled={busy}>
@@ -230,7 +232,7 @@ export function AdminDashboard() {
 
 export function ManageVisits() {
   const { base } = useOutletContext();
-  const { visits, loading, error } = useContext(VisitsContext);
+  const { visits, loading, error, fromCache } = useContext(VisitsContext);
   const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState('');
   const [date, setDate] = useState('');
@@ -250,7 +252,7 @@ export function ManageVisits() {
   return <>
     <PageHeader eyebrow="SECURITY WORKSPACE" title="Visitor management" description="Review requests, check visitors in and out, and search the complete record." action={<div className="action-buttons">
       <Link className="button secondary" to={base + '/archive'}>Browse archive</Link>
-      <button type="button" className="button secondary" disabled={loading || Boolean(error) || filtered.length === 0} onClick={() => downloadVisitsCsv(filtered, `accessflow-visits-${dayKey(new Date())}.csv`)}><Download size={17} aria-hidden />Export CSV</button>
+      <button type="button" className="button secondary" disabled={loading || Boolean(error) || fromCache || filtered.length === 0} onClick={() => downloadVisitsCsv(filtered.filter(visit => !visit.syncing), `accessflow-visits-${dayKey(new Date())}.csv`)}><Download size={17} aria-hidden />Export CSV</button>
     </div>} />
     <RecordPanel title="All visits" description="Manage requests from approval through check-out.">
       <div className="filter-bar">
