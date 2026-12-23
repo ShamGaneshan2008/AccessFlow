@@ -118,9 +118,17 @@ test('only a verified visitor can file one manager access request for their own 
   await assertFails(setDoc(managerRequestRef(visitor, bob), managerRequest(bob)));
   await assertFails(setDoc(managerRequestRef(visitor), managerRequest(alice, { email: exampleEmail(admin) })));
   await assertFails(setDoc(managerRequestRef(visitor), managerRequest(alice, { status: 'approved' })));
-  await assertSucceeds(setDoc(managerRequestRef(visitor), managerRequest()));
+  await assertSucceeds(updateDoc(profileRef(visitor, alice), { displayName: 'Alice Visitor' }));
   await assertFails(setDoc(managerRequestRef(visitor), managerRequest()));
-  await assertSucceeds(getDoc(managerRequestRef(visitor)));
+  const request = managerRequest(alice, { displayName: 'Alice Visitor' });
+  const rename = writeBatch(visitor);
+  rename.set(managerRequestRef(visitor), request);
+  rename.update(profileRef(visitor, alice), { displayName: 'Another Name' });
+  await assertFails(rename.commit());
+  await assertSucceeds(setDoc(managerRequestRef(visitor), request));
+  await assertFails(setDoc(managerRequestRef(visitor), request));
+  const saved = await assertSucceeds(getDoc(managerRequestRef(visitor)));
+  assert.equal(saved.get('displayName'), 'Alice Visitor');
   await assertFails(getDoc(managerRequestRef(actor(bob))));
   await assertFails(getDocs(collection(visitor, 'managerRequests')));
   await assertSucceeds(getDocs(collection(actor(admin), 'managerRequests')));
@@ -140,6 +148,46 @@ test('approval requires another verified manager and atomically grants the match
   assert.equal((await getDoc(managerRequestRef(visitor))).get('status'), 'approved');
   assert.equal((await getDoc(profileRef(visitor, alice))).get('role'), 'admin');
   await assertFails(promote(reviewer, alice, admin));
+});
+
+test('a promoted visitor needs another manager to process their existing visits', async () => {
+  const owner = actor(alice);
+  const other = actor(admin);
+  await assertSucceeds(setDoc(managerRequestRef(owner), managerRequest()));
+  await assertSucceeds(promote(other, alice, admin));
+  const own = visitRef(owner);
+  const managed = visitRef(other);
+  assert.equal((await assertSucceeds(getDoc(own))).get('status'), 'pending');
+  for (const status of ['approved', 'rejected']) {
+    await assertFails(change(own, alice, 'pending', review(status, { reviewedBy: alice })));
+  }
+  await assertSucceeds(change(managed, admin, 'pending', review()));
+  const arrival = { status: 'checked_in', updatedAt: serverTimestamp(), checkedInAt: serverTimestamp() };
+  await assertFails(change(own, alice, 'approved', arrival));
+  await assertSucceeds(change(managed, admin, 'approved', arrival));
+  const departure = { status: 'checked_out', updatedAt: serverTimestamp(), checkedOutAt: serverTimestamp() };
+  await assertFails(change(own, alice, 'checked_in', departure));
+  await assertSucceeds(change(managed, admin, 'checked_in', departure));
+  await assertSucceeds(change(visitRef(owner, 'bob-visit'), alice, 'pending', review('approved', { reviewedBy: alice })));
+});
+
+test('competing manager decisions leave one reviewer and a matching role', async () => {
+  const visitor = actor(alice);
+  await assertSucceeds(setDoc(managerRequestRef(visitor), managerRequest()));
+  await env.withSecurityRulesDisabled(context => updateDoc(profileRef(context.firestore(), bob), { role: 'admin' }));
+  const attempts = await Promise.allSettled([
+    promote(actor(admin), alice, admin),
+    updateDoc(managerRequestRef(actor(bob)), managerDecision('rejected', bob)),
+  ]);
+  assert.equal(attempts.filter(attempt => attempt.status === 'fulfilled').length, 1);
+  const approved = attempts[0].status === 'fulfilled';
+  const decision = await getDoc(managerRequestRef(visitor));
+  const account = await getDoc(profileRef(visitor, alice));
+  assert.equal(decision.get('status'), approved ? 'approved' : 'rejected');
+  assert.equal(decision.get('reviewedBy'), approved ? admin : bob);
+  assert.equal(account.get('role'), approved ? 'admin' : 'visitor');
+  if (approved) assert.ok(account.get('managerApprovedAt').isEqual(decision.get('reviewedAt')));
+  else assert.equal(account.get('managerApprovedAt'), undefined);
 });
 
 test('managers cannot approve their own pending requests or grant access on rejection', async () => {
@@ -463,6 +511,20 @@ test('a visitor can cancel an approval and security cannot check in a cancelled 
   await assertSucceeds(change(ref, admin, 'pending', review()));
   await assertSucceeds(change(visitRef(actor(alice)), alice, 'approved', { status: 'cancelled', updatedAt: serverTimestamp() }));
   await assertFails(change(ref, admin, 'cancelled', { status: 'checked_in', updatedAt: serverTimestamp(), checkedInAt: serverTimestamp() }));
+});
+
+test('a pending visit can only be approved while check-in is still possible', async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await updateDoc(visitRef(db), { scheduledAt: epoch });
+    await updateDoc(visitRef(db, 'bob-visit'), { scheduledAt: Timestamp.fromMillis(Date.now() - 3_600_000) });
+  });
+  const manager = actor(admin);
+  const overdue = visitRef(manager);
+  await assertFails(change(overdue, admin, 'pending', review()));
+  assert.equal((await getDoc(doc(overdue, 'audit', 'approved'))).exists(), false);
+  await assertSucceeds(change(overdue, admin, 'pending', review('rejected')));
+  await assertSucceeds(change(visitRef(manager, 'bob-visit'), admin, 'pending', review()));
 });
 
 test('server time gates expiry and competing review or arrival writes have one winner', async () => {
