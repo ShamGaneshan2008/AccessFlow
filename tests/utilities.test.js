@@ -6,6 +6,7 @@ import { dayKey, nextVisitTime, parseVisitTime } from '../src/lib/time.js';
 import { scheduleInsights, visitorAnalytics, visitRejectionRates } from '../src/lib/operationsInsights.js';
 import { combineNotifications, visitNotifications } from '../src/lib/visitNotifications.js';
 import { passCode, passRejection, readPassCode } from '../src/lib/passReference.js';
+import { managerActions } from '../src/lib/visitLifecycle.js';
 import { visitJourney } from '../src/lib/visitJourney.js';
 import { passwordError, passwordStrength } from '../src/lib/passwords.js';
 import { reconcileConcurrentWrite } from '../src/lib/transactions.js';
@@ -57,6 +58,20 @@ test('analytics use actual duration and review times and withhold forecasts on s
   assert.equal(data.averageApproval, 15);
   assert.deepEqual(visitRejectionRates(data), { approved: 100, rejected: 0 });
   assert.equal(data.forecast, null);
+});
+
+test('manager actions respect visit ownership and the exact end of the arrival window', () => {
+  const scheduledAt = new Date('2026-12-15T08:00:00Z');
+  const cutoff = scheduledAt.getTime() + 7_200_000;
+  const visit = { visitorId: 'owner', scheduledAt, status: 'pending' };
+  assert.deepEqual(managerActions(visit, 'owner', false, cutoff - 1), []);
+  assert.deepEqual(managerActions(visit, 'owner', true, cutoff - 1), ['approved', 'rejected']);
+  assert.deepEqual(managerActions(visit, 'manager', false, cutoff - 1), ['approved', 'rejected']);
+  assert.deepEqual(managerActions(visit, 'manager', false, cutoff), ['rejected']);
+  const approved = { ...visit, status: 'approved' };
+  assert.deepEqual(managerActions(approved, 'manager', false, cutoff - 1), ['checked_in']);
+  assert.deepEqual(managerActions(approved, 'manager', false, cutoff), ['expired']);
+  assert.deepEqual(managerActions(approved, 'owner', false, cutoff), []);
 });
 
 test('opaque pass codes keep workspace scope and reject used or expired passes', () => {
