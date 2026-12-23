@@ -4,6 +4,7 @@ import jsQR from 'jsqr';
 import { AuthContext } from '../context/AuthContext';
 import { Feedback, PageHeader, StatusBadge } from '../components/Common';
 import { passRejection, readPassCode } from '../lib/passReference';
+import { requiresAnotherManager } from '../lib/visitLifecycle';
 import { formatStamp } from '../lib/time';
 import { visitErrorMessage } from '../lib/errors';
 import { changeVisitStatus, readVisitFromServer } from '../services/visitActions';
@@ -116,7 +117,9 @@ export default function PassScanner() {
       const record = await readVisitFromServer(id, demo);
       const rejection = passRejection(record);
       if (rejection) setMessage({ kind: 'error', text: rejection });
-      else {
+      else if (requiresAnotherManager(record, user.uid, demo)) {
+        setMessage({ kind: 'error', text: 'Another manager must check you in.' });
+      } else {
         setVisit(record);
         if (operation.current?.id !== id) operation.current = { id, key: crypto.randomUUID() };
       }
