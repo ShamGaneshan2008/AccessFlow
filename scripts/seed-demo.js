@@ -79,7 +79,8 @@ async function provisionSampleVisits() {
     ['Meera Demo', 'Admissions', 'Application review'],
   ]
   for (const [index, [visitorName, host, purpose]] of samples.entries()) {
-    const id = randomUUID()
+    // The pass scanner and slot rules expect 20 alphanumeric characters.
+    const id = randomBytes(10).toString('hex')
     const scheduledAt = new Date((Math.floor(createdAt.getTime() / 60_000) + 60 * (index + 1)) * 60_000)
     writes.push(
       fixtureDocument(`visits/${id}`, {
