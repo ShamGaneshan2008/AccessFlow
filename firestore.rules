@@ -147,12 +147,15 @@ service cloud.firestore {
     match /managerRequests/{uid} {
       allow get: if isSelf(uid) || hasRole('admin');
       allow list: if hasRole('admin');
-      allow create: if isSelf(uid) && hasRole('visitor') && validManagerRequest(request.resource.data);
+      allow create: if isSelf(uid) && validManagerRequest(uid, request.resource.data);
       allow update: if canReviewManagerRequest(uid) && validManagerDecision(uid);
 
-      function validManagerRequest(data) {
+      function validManagerRequest(uid, data) {
         let fields = ['displayName', 'email', 'note', 'status', 'createdAt', 'reviewedAt', 'reviewedBy'];
+        let profile = get(profilePath(uid)).data;
         return data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+          && profile.role == 'visitor' && data.displayName == profile.displayName
+          && data.displayName == getAfter(profilePath(uid)).data.displayName
           && data.email == request.auth.token.email
           && requiredText(data.email, 254) && requiredText(data.displayName, 100)
           && optionalText(data.note, 500)
@@ -188,7 +191,8 @@ service cloud.firestore {
       }
 
       function canManage(uid) {
-        return (visits == 'visits' && hasRole('admin'))
+        // A visitor can be promoted while their own visits are still open.
+        return (visits == 'visits' && hasRole('admin') && request.auth.uid != uid)
           || (visits == 'demoVisits' && demoMember(uid));
       }
 
@@ -254,6 +258,10 @@ service cloud.firestore {
           && changedOnly(['status', 'updatedAt']);
       }
 
+      function arrivalWindowOpen() {
+        return request.time < resource.data.scheduledAt + duration.value(2, 'h');
+      }
+
       function recordedReview() {
         let visit = request.resource.data;
         return resource.data.status == 'pending'
@@ -261,7 +269,7 @@ service cloud.firestore {
           && visit.reviewedAt == request.time
           && visit.reviewedBy == request.auth.uid
           && (visit.status == 'approved'
-            ? visit.rejectionReason == ''
+            ? visit.rejectionReason == '' && arrivalWindowOpen()
             : optionalText(visit.rejectionReason, 300))
           && changedOnly(['status', 'updatedAt', 'reviewedBy', 'reviewedAt', 'rejectionReason']);
       }
@@ -272,11 +280,11 @@ service cloud.firestore {
           || (resource.data.status == 'approved'
             && visit.status == 'checked_in'
             && visit.checkedInAt == request.time
-            && request.time < resource.data.scheduledAt + duration.value(2, 'h')
+            && arrivalWindowOpen()
             && changedOnly(['status', 'updatedAt', 'checkedInAt']))
           || (resource.data.status == 'approved'
             && visit.status == 'expired'
-            && request.time >= resource.data.scheduledAt + duration.value(2, 'h')
+            && !arrivalWindowOpen()
             && changedOnly(['status', 'updatedAt']))
           || (resource.data.status == 'checked_in'
             && visit.status == 'checked_out'
@@ -321,6 +329,7 @@ service cloud.firestore {
           && !exists(path)
           && visit.visitorId == uid && visit.schemaVersion == 2
           && visit.createdAt == request.time
+          && visit.scheduledAt is timestamp
           && minute == string(visit.scheduledAt.toMillis());
       }
     }
