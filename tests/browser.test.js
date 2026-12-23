@@ -814,6 +814,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await manager.goto(base + '/visitor/login')
       await labels(manager, 'Email address').fill(email)
       await manager.locator('input[name=password]').fill(pw)
+      await manager.getByRole('checkbox', { name: 'Remember me' }).check()
       await button(manager, 'Sign in').click()
       const setup = manager.getByRole('button', { name: 'Finish registration' })
       const home = manager.getByRole('heading', { name: 'Welcome, Second' })
@@ -823,12 +824,26 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
         await setup.click()
       }
       await home.waitFor()
+      const priorVisit = 'Before promotion ' + id
+      await createVisit(priorVisit, manager, 'Second Manager')
+      await admin.goto(base + '/admin/visits')
+      await confirm(admin, row(admin, priorVisit), 'Accept visit')
+      await button(row(manager, priorVisit), 'View pass').click()
+      const ownReference = await manager.getByRole('dialog', { name: 'Visitor pass' }).locator('code').innerText()
       await manager.goto(base + '/manager/login')
       await manager.getByRole('heading', { name: 'Visitor Manager access denied' }).waitFor()
       await manager.getByRole('link', { name: 'Request Manager Access' }).click()
       await labels(manager, 'Why do you need access').fill('Cover reception')
-      await button(manager, 'Submit access request').click()
-      await manager.getByText('Pending Approval', { exact: true }).waitFor()
+      const duplicateTab = await secondContext.newPage()
+      try {
+        duplicateTab.setDefaultTimeout(12_000)
+        await duplicateTab.goto(base + '/manager/access')
+        await labels(duplicateTab, 'Why do you need access').fill('Cover reception')
+        await Promise.all([manager, duplicateTab].map(page => button(page, 'Submit access request').click()))
+        await Promise.all([manager, duplicateTab].map(page => page.getByText('Pending Approval', { exact: true }).waitFor()))
+      } finally {
+        await duplicateTab.close()
+      }
       await outsider.goto(base + '/manager/access')
       await button(outsider, 'Submit access request').click()
       await outsider.getByText('Pending Approval', { exact: true }).waitFor()
@@ -838,6 +853,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await admin.goto(base + '/admin/manager-access')
       const approval = admin.getByRole('listitem').filter({ hasText: email })
       const rejection = admin.getByRole('listitem').filter({ hasText: `other-${id}@accessflow.example` })
+      await approval.getByText('Second Manager', { exact: true }).waitFor()
       await button(approval, 'Approve access').click()
       await manager.getByText('Approved', { exact: true }).waitFor()
       await button(rejection, 'Reject access').click()
@@ -847,11 +863,19 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await manager.waitForURL('**/admin')
       await manager.goto(base + '/admin/settings')
       assert.equal(await labels(manager, 'Full name').inputValue(), 'Second Manager')
+      await manager.goto(base + '/admin/passes')
+      await labels(manager, 'Visit reference or QR code').fill(ownReference)
+      await button(manager, 'Validate pass').click()
+      await manager.getByText('Another manager must check you in.').waitFor()
+      assert.equal(await button(manager, 'Confirm check-in').count(), 0)
 
       const firstPurpose = 'Concurrent workflow tour ' + id
       const secondPurpose = 'Independent visitor review ' + id
       await admin.goto(base + '/admin/visits')
       await manager.goto(base + '/admin/visits')
+      await row(manager, priorVisit).getByText('Another manager must handle your visit.').waitFor()
+      assert.equal(await button(row(manager, priorVisit), 'Check In').count(), 0)
+      await button(row(admin, priorVisit), 'Check In').waitFor()
       await createVisit(firstPurpose)
       await createVisit(secondPurpose, outsider, 'Jordan Demo')
       for (const current of [admin, manager]) {
@@ -871,6 +895,16 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
       await confirm(admin, row(admin, firstPurpose), 'Check Out')
       await status(row(manager, firstPurpose), 'Checked out')
       await status(row(visitor, firstPurpose), 'Checked out')
+
+      const revoked = await fetch(`http://127.0.0.1:8080/v1/projects/demo-accessflow/databases/(default)/documents/users/${encodeURIComponent(localId)}?updateMask.fieldPaths=role`, {
+        method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: { role: { stringValue: 'visitor' } } }),
+      })
+      assert.equal(revoked.ok, true)
+      await manager.waitForURL('**/visitor')
+      await manager.goto(base + '/manager/access')
+      await manager.getByText('Manager access is inactive', { exact: true }).waitFor()
+      assert.equal(await manager.getByRole('link', { name: 'Open Visitor Manager dashboard' }).count(), 0)
     } finally { await secondContext.close() }
   })
 
