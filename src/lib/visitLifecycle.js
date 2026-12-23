@@ -15,3 +15,15 @@ export function approvalExpired(scheduledAt, now = Date.now()) {
   const scheduled = scheduledAt?.toMillis?.() ?? scheduledAt?.getTime?.();
   return Number.isFinite(scheduled) && now >= scheduled + approvalGraceMs;
 }
+
+export function requiresAnotherManager(visit, uid, demo) {
+  return !demo && visit.visitorId === uid;
+}
+
+export function managerActions(visit, uid, demo, now) {
+  if (requiresAnotherManager(visit, uid, demo)) return [];
+  const expired = approvalExpired(visit.scheduledAt, now);
+  if (visit.status === 'pending' && expired) return ['rejected'];
+  if (visit.status === 'approved') return [expired ? 'expired' : 'checked_in'];
+  return transitions.admin[visit.status] ?? [];
+}
