@@ -1,5 +1,6 @@
-import { doc, runTransaction, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { doc, getDocFromServer, runTransaction, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { reconcileConcurrentWrite } from '../lib/transactions';
 
 export async function ensureVisitorProfile(account, displayName) {
   const name = displayName.trim();
@@ -15,7 +16,10 @@ export async function ensureVisitorProfile(account, displayName) {
       role: 'visitor',
       createdAt: serverTimestamp(),
     });
-  });
+  }).catch(error => reconcileConcurrentWrite(error, async () => {
+    const existing = await getDocFromServer(reference);
+    return existing.exists() ? existing : null;
+  }, () => undefined));
 }
 
 export async function updateProfileName(uid, displayName) {
