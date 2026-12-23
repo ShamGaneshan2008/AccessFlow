@@ -85,6 +85,7 @@ npm ci
 npm run lint
 npm run build
 npm test
+npm run test:audit:load
 npx playwright install chromium
 npm run test:e2e
 ```
@@ -97,10 +98,11 @@ See [TESTING.md](TESTING.md) for verified results and limitations.
 
 ## Security and lifecycle
 
-- Firestore requires the signed Firebase `email_verified` claim. The web app refreshes the ID token after verification. Roles come exclusively from trusted `users/{uid}` documents. Clients can create only their own visitor profile and update only their display name.
+- Firestore requires the signed Firebase `email_verified` claim. The web app refreshes the ID token after verification. Users can create their own visitor profile and edit their display name. Manager requests must match the verified email and the saved profile name. A different manager approves the request and changes the role in one transaction. The current role in `users/{uid}` determines access, even after a previous approval.
 - Link Google from **Profile & settings** after signing in to the existing verified password account. Linking keeps the same Firebase UID and visit history. If the Google credential already belongs to another UID, contact the owner. Account records are never merged by matching email addresses in the application.
 - Visitors query only their own visits. Administrators can read all visit records. Anonymous reads/writes and client deletion are denied.
-- Allowed transitions: pending → approved/rejected (administrator), pending → cancelled (owner), approved → checked in (administrator), checked in → checked out (administrator). Terminal records cannot be reactivated.
+- Visitors can cancel their own pending or approved visits. If a visitor becomes a manager, another manager must handle their existing visits. The isolated Demo Workspace still lets one account practice both roles.
+- Managers can approve or decline pending visits and check approved visitors in. Firestore blocks approval and check-in at the scheduled time plus two hours, using server time. After that cutoff, managers can decline a pending request or mark an unused approval expired. Checked-in visitors can still check out through a manager. Closed records cannot be reactivated.
 - Rules enforce field types/lengths, future scheduled dates, immutable visitor details, server timestamps and permitted lifecycle changes. Transactions prevent conflicting status changes.
 - User strings render as React text. CSV cells are quoted and formula prefixes are neutralized before download.
 - All entered/displayed visit times and daily statistics use Asia/Kolkata. Requests today use scheduled dates; completed today uses actual checkout dates.
