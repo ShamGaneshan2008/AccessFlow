@@ -17,7 +17,7 @@ function AccessPanel({ children }) {
 }
 
 export function RequestManagerAccess() {
-  const { user, verified, role, profile, loading, error } = useContext(AuthContext);
+  const { user, verified, role, loading, error } = useContext(AuthContext);
   if (loading) return <AccessPanel><Loading>Checking your account…</Loading></AccessPanel>;
   if (error) return <AccessPanel><Feedback>{error}</Feedback></AccessPanel>;
   if (!user) return <AccessPanel>
@@ -32,10 +32,10 @@ export function RequestManagerAccess() {
     <p>You have Visitor Manager access.</p>
     <Link className="button primary" to="/admin">Open Visitor Manager dashboard</Link>
   </AccessPanel>;
-  return <AccessPanel><RequestForm key={user.uid} user={user} profile={profile} /></AccessPanel>;
+  return <AccessPanel><RequestForm key={user.uid} user={user} /></AccessPanel>;
 }
 
-function RequestForm({ user, profile }) {
+function RequestForm({ user }) {
   const [record, setRecord] = useState(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,7 +48,7 @@ function RequestForm({ user, profile }) {
     if (busy) return;
     setBusy(true);
     setError('');
-    try { await requestManagerAccess(user, profile, note); }
+    try { await requestManagerAccess(user, note); }
     catch { setError('Could not submit your access request. Try again.'); }
     finally { setBusy(false); }
   }
@@ -57,11 +57,16 @@ function RequestForm({ user, profile }) {
   if (record.error) return <Feedback>{record.error}</Feedback>;
   if (record.request) {
     const { status } = record.request;
+    // The current role controls access even when an earlier approval is still on file.
+    if (status === 'approved') return <>
+      <Feedback kind="info">Manager access is inactive</Feedback>
+      <p>Your request was approved, but your account currently has Visitor access. Contact a manager for help.</p>
+      <Link className="button secondary" to="/visitor">Open Visitor dashboard</Link>
+    </>;
     return <>
-      <Feedback kind={status === 'approved' ? 'success' : 'info'}>{labels[status]}</Feedback>
+      <Feedback kind="info">{labels[status]}</Feedback>
       <p>{status === 'pending' ? 'An administrator will review your request.'
-        : status === 'rejected' ? 'An administrator declined your request. Contact them if you have questions.'
-          : 'Your manager access has been approved.'}</p>
+        : 'An administrator declined your request. Contact them if you have questions.'}</p>
       <Link className="button secondary" to="/visitor">Open Visitor dashboard</Link>
     </>;
   }
