@@ -1,3 +1,4 @@
+import { dismissDialog } from './dismissDialog';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Printer } from 'lucide-react';
@@ -8,6 +9,7 @@ import { createPassImage, downloadPass } from '../services/passFiles';
 
 export function VisitorPass({ visit, fromCache, demo, onClose }) {
   const dialog = useRef(null);
+  const dismiss = () => dismissDialog(dialog.current, onClose);
   const closeButton = useRef(null);
   const available = canShowPass(visit, fromCache);
   const [image, setImage] = useState('');
@@ -46,7 +48,7 @@ export function VisitorPass({ visit, fromCache, demo, onClose }) {
       </div>
     </> : <p className="pass-details" role="status">This pass is unavailable. Check your latest visit status and connection.</p>}
     <footer className="dialog-actions">
-      <button ref={closeButton} className="button secondary" type="button" onClick={onClose}>Close</button>
+      <button ref={closeButton} className="button secondary" type="button" onClick={dismiss}>Close</button>
       {available && image && <button className="button secondary" type="button"
         onClick={() => downloadPass(visit, demo).catch(() => setError('Could not download the pass. Try printing it instead.'))}>
         <Download size={17} aria-hidden="true" />Download pass</button>}
