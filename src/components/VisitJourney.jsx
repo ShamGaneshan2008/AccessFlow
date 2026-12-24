@@ -1,3 +1,4 @@
+import { dismissDialog } from './dismissDialog';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { AuthContext } from '../context/AuthContext';
 import { readVisitAudit } from '../services/audit';
@@ -8,6 +9,7 @@ import { Feedback, StatusBadge } from './Common';
 export function VisitJourney({ visit, demo, admin, onClose }) {
   const { user } = useContext(AuthContext);
   const dialog = useRef(null);
+  const dismiss = () => dismissDialog(dialog.current, onClose);
   const [audit, setAudit] = useState(null);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -38,7 +40,7 @@ export function VisitJourney({ visit, demo, admin, onClose }) {
           <span>{actor}{admin && event.actorId && actor !== 'You' ? ` · ${event.actorId}` : ''}</span>
         </li>;
       })}</ol>
-      <div className="dialog-actions"><button className="button secondary" type="button" onClick={onClose}>Close</button></div>
+      <div className="dialog-actions"><button className="button secondary" type="button" onClick={dismiss}>Close</button></div>
     </section>
   </dialog>;
 }
