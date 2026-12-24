@@ -1,3 +1,4 @@
+import { dismissDialog } from './dismissDialog';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, CalendarCheck, Check, Clock3, X } from 'lucide-react';
 import { useOutletContext } from 'react-router-dom';
@@ -26,6 +27,7 @@ function VisitDialog({ selection, onClose, onSuccess }) {
   const { user } = useContext(AuthContext);
   const { role, demo } = useOutletContext();
   const dialog = useRef(null);
+  const dismiss = () => dismissDialog(dialog.current, onClose);
   const dismissButton = useRef(null);
   const submission = useRef(null);
   const [reason, setReason] = useState('');
@@ -68,7 +70,7 @@ function VisitDialog({ selection, onClose, onSuccess }) {
       </label>}
       {error && <Feedback>{error}</Feedback>}
       <div className="dialog-actions">
-        <button ref={dismissButton} type="button" className="button secondary" onClick={onClose} disabled={busy}>Keep unchanged</button>
+        <button ref={dismissButton} type="button" className="button secondary" onClick={dismiss} disabled={busy}>Keep unchanged</button>
         <button type="submit" className={`button ${action.danger ? 'danger' : 'primary'}`} disabled={busy}>{busy ? 'Saving…' : action.label}</button>
       </div>
     </form>
