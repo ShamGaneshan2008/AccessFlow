@@ -1,10 +1,10 @@
-import { AlertCircle, ArrowLeft, DoorOpen, Inbox, LoaderCircle } from 'lucide-react';
+import { AlertCircle, ArrowLeft, DoorOpen, Inbox } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { statusLabels } from '../services/visits';
 import { ThemeToggle } from './ThemeToggle';
 
 export function Brand({ to = '/' }) {
-  return <Link className="brand" to={to}>
+  return <Link className="brand" to={to} aria-label="AccessFlow">
     <img className="brand-mark" src="/accessflow.svg" alt="" width="35" height="35" />
     <span>Access<span className="brand-accent">Flow</span></span>
   </Link>;
@@ -22,7 +22,7 @@ export function Feedback({ kind = 'error', children }) {
 }
 
 export function Loading({ children = 'Loading…' }) {
-  return <div className="loading" role="status"><LoaderCircle size={19} aria-hidden="true" />{children}</div>;
+  return <div className="loading" role="status"><span className="skeleton-lines" aria-hidden="true"><i /><i /><i /></span>{children}</div>;
 }
 
 export function EmptyState({ title, text, action }) {
