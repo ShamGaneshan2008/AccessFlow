@@ -3,6 +3,7 @@ import { ShieldCheck, UserRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import { Feedback, PageHeader } from '../components/Common';
+import { ThemePreference } from '../components/ThemeToggle';
 import { AccountSecurity } from '../components/AccountSecurity';
 import { updateProfileName } from '../services/profiles';
 import { limits } from '../services/visits';
@@ -44,6 +45,7 @@ export function Settings() {
           : <div className="tile-icon"><ShieldCheck size={22} aria-hidden /></div>}
         <h2>Account settings</h2>
         <dl className="settings-details"><dt>Access role</dt><dd>{role === 'admin' ? 'Visitor Manager' : 'Visitor'}</dd><dt>Time zone</dt><dd>Indian Standard Time (IST)</dd><dt>Account security</dt><dd>Sign out to switch accounts.</dd></dl>
+        <ThemePreference />
         {role === 'visitor' && <Link className="text-button" to="/manager/access">Request Manager Access</Link>}
       </aside>
     </div>
