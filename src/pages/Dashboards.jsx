@@ -18,7 +18,7 @@ function Metric({ icon: Icon, label, count, tone, detail }) {
   return <article className="metric-card">
     <div className={`metric-icon tone-${tone}`}><Icon size={20} aria-hidden="true" /></div>
     <p>{label}</p>
-    <strong aria-label={count == null ? 'Not available' : undefined}>{count ?? '—'}</strong>
+    <strong key={count} aria-label={count == null ? 'Not available' : undefined}>{count ?? '—'}</strong>
     <span>{detail}</span>
   </article>;
 }
@@ -36,7 +36,7 @@ function RecordPanel({ title, description, children, next }) {
 }
 
 export function VisitorDashboard() {
-  const { base } = useOutletContext();
+  const { base, now } = useOutletContext();
   const { profile } = useContext(AuthContext);
   const { visits, loading, error } = useContext(VisitsContext);
   const counts = loading || error ? null : {
@@ -45,6 +45,9 @@ export function VisitorDashboard() {
     approved: visits.filter(visit => visit.status === 'approved').length,
     completed: visits.filter(visit => visit.status === 'checked_out').length,
   };
+  const upcoming = visits.filter(visit => !visit.syncing && isUpcomingVisit(visit, now))
+    .sort((a, b) => Number(b.status === 'checked_in') - Number(a.status === 'checked_in')
+      || asDate(a.scheduledAt) - asDate(b.scheduledAt))[0];
   const name = profile.displayName?.trim().split(/\s+/)[0] || 'visitor';
   return <>
     <PageHeader eyebrow="VISITOR OVERVIEW" title={`Welcome, ${name}`} description="Plan a visit and see the latest updates to your requests." action={<NewVisitLink />} />
@@ -54,6 +57,13 @@ export function VisitorDashboard() {
       <Metric icon={CalendarDays} tone="violet" label="Approved" count={counts?.approved} detail="Ready for check-in" />
       <Metric icon={CheckCircle2} tone="green" label="Completed" count={counts?.completed} detail="Visits you checked out of" />
     </div>
+    {upcoming && <section className="upcoming-visit" aria-label="Next visit">
+      <div className="tile-icon"><CalendarDays size={22} aria-hidden /></div>
+      <div><h2>{upcoming.status === 'checked_in' ? 'On site' : 'Next visit'} · {upcoming.host}</h2>
+        <p>{formatStamp(upcoming.scheduledAt)} IST · {upcoming.status === 'approved' ? 'Show your visitor pass at reception.' :
+          upcoming.status === 'checked_in' ? 'Check out at reception before leaving.' : 'Awaiting a decision from the visitor manager.'}</p></div>
+      <Link className="text-button" to={base + '/history'}>Visit details <ArrowRight size={16} aria-hidden /></Link>
+    </section>}
     <RecordPanel title="Recent visits" description="Your latest visit requests and their current status."
       next={<Link className="text-button panel-link" to={base + '/history'}>View history <ArrowRight size={16} aria-hidden="true" /></Link>}>
       <VisitTable visits={visits.slice(0, 6)} emptyTitle="No visit requests yet" emptyText="Request a visit to see its progress here."
