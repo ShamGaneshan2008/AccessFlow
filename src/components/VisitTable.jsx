@@ -1,5 +1,6 @@
 import { dismissDialog } from './dismissDialog';
 import { useContext, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowDownToLine, ArrowUpFromLine, CalendarCheck, Check, Clock3, X } from 'lucide-react';
 import { useOutletContext } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
@@ -30,9 +31,11 @@ function VisitDialog({ selection, onClose, onSuccess }) {
   const dismiss = () => dismissDialog(dialog.current, onClose);
   const dismissButton = useRef(null);
   const submission = useRef(null);
+  const completionTimer = useRef(null);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const { visit, status } = selection;
   const action = actions[status];
   const Icon = action.icon;
@@ -40,7 +43,7 @@ function VisitDialog({ selection, onClose, onSuccess }) {
     const element = dialog.current;
     element.showModal();
     dismissButton.current?.focus();
-    return () => { if (element.open) element.close(); };
+    return () => { clearTimeout(completionTimer.current); if (element.open) element.close(); };
   }, []);
   async function submit(event) {
     event.preventDefault();
@@ -52,7 +55,10 @@ function VisitDialog({ selection, onClose, onSuccess }) {
     setError('');
     try {
       await changeVisitStatus(visit, status, user, role, reason, operationId, demo);
-      onSuccess(action.success);
+      if (status === 'approved') {
+        setConfirmed(true);
+        completionTimer.current = setTimeout(() => onSuccess(action.success), 550);
+      } else onSuccess(action.success);
     } catch (failure) {
       setError(visitErrorMessage(failure));
       setBusy(false);
@@ -71,7 +77,9 @@ function VisitDialog({ selection, onClose, onSuccess }) {
       {error && <Feedback>{error}</Feedback>}
       <div className="dialog-actions">
         <button ref={dismissButton} type="button" className="button secondary" onClick={dismiss} disabled={busy}>Keep unchanged</button>
-        <button type="submit" className={`button ${action.danger ? 'danger' : 'primary'}`} disabled={busy}>{busy ? 'Saving…' : action.label}</button>
+        <button type="submit" className={`button ${action.danger ? 'danger' : 'primary'}${confirmed ? ' success-button' : ''}`} disabled={busy}>
+          {confirmed ? <><Check size={18} aria-hidden="true" />Approved</> : busy ? <><span className="button-spinner" aria-hidden="true" />Saving…</> : action.label}
+        </button>
       </div>
     </form>
   </dialog>;
@@ -85,6 +93,7 @@ export function VisitTable({ visits, admin = false, emptyTitle, emptyText, empty
   const [success, setSuccess] = useState('');
   const [passId, setPassId] = useState(null);
   const [journey, setJourney] = useState(null);
+  const reduced = useReducedMotion();
 
   function renderActions(visit) {
     const options = admin
@@ -120,7 +129,8 @@ export function VisitTable({ visits, admin = false, emptyTitle, emptyText, empty
             {allowActions && <th scope="col" role="columnheader">Actions</th>}
           </tr></thead>
           <tbody role="rowgroup">
-            {visits.map(visit => <tr key={visit.id} role="row">
+            <AnimatePresence initial={false}>{visits.map(visit => <motion.tr key={visit.id} role="row" layout="position"
+              initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }} transition={{ duration: reduced ? 0 : .2 }}>
               <td role="cell" className="cell-identity">
                 <span className="mobile-cell-label" aria-hidden="true">{admin ? 'Visitor' : 'Host'}</span>
                 <strong>{admin ? visit.visitorName : visit.host}</strong>
@@ -142,7 +152,7 @@ export function VisitTable({ visits, admin = false, emptyTitle, emptyText, empty
               </td>
               <td role="cell" className="cell-status">
                 <span className="mobile-cell-label" aria-hidden="true">Status</span>
-                <StatusBadge status={visit.status} />
+                <StatusBadge key={visit.status} status={visit.status} />
                 <button type="button" className="button small secondary pass-link" onClick={() => setJourney(visit)}>View timeline</button>
                 {!admin && canShowPass(visit, fromCache) && <button type="button" className="button small secondary pass-link" onClick={() => setPassId(visit.id)}>View pass</button>}
                 {visit.syncing && <span className="cell-detail"><Clock3 size={13} aria-hidden="true" /> Syncing</span>}
@@ -152,7 +162,7 @@ export function VisitTable({ visits, admin = false, emptyTitle, emptyText, empty
                 <span className="mobile-cell-label" aria-hidden="true">Actions</span>
                 <div className="action-buttons">{renderActions(visit)}</div>
               </td>}
-            </tr>)}
+            </motion.tr>)}</AnimatePresence>
           </tbody>
         </table>
       </div>
