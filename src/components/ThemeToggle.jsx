@@ -23,7 +23,7 @@ function getTheme() {
 function applyTheme() {
   const theme = preference ?? (systemTheme.matches ? 'dark' : 'light');
   document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#0e1726' : '#f7f9fc';
+  document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#151c19' : '#f6f5ef';
   listeners.forEach(listener => listener());
 }
 
