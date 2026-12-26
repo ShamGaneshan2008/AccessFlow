@@ -1,10 +1,13 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowRight, CalendarDays, CalendarPlus, CheckCircle2, ClipboardList, Clock3, DoorOpen, Download, Plus, Search,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Feedback, PageHeader } from '../components/Common';
 import { TrafficChart } from '../components/TrafficChart';
+import { AnimatedNumber } from '../components/Motion';
+import { JourneyProgress } from '../components/JourneyProgress';
 import { VisitTable } from '../components/VisitTable';
 import { AuthContext } from '../context/AuthContext';
 import { VisitsContext } from '../context/VisitsContext';
@@ -18,7 +21,7 @@ function Metric({ icon: Icon, label, count, tone, detail }) {
   return <article className="metric-card">
     <div className={`metric-icon tone-${tone}`}><Icon size={20} aria-hidden="true" /></div>
     <p>{label}</p>
-    <strong key={count} aria-label={count == null ? 'Not available' : undefined}>{count ?? '—'}</strong>
+    <AnimatedNumber value={count} />
     <span>{detail}</span>
   </article>;
 }
@@ -63,6 +66,7 @@ export function VisitorDashboard() {
         <p>{formatStamp(upcoming.scheduledAt)} IST · {upcoming.status === 'approved' ? 'Show your visitor pass at reception.' :
           upcoming.status === 'checked_in' ? 'Check out at reception before leaving.' : 'Awaiting a decision from the visitor manager.'}</p></div>
       <Link className="text-button" to={base + '/history'}>Visit details <ArrowRight size={16} aria-hidden /></Link>
+      <details className="upcoming-progress"><summary>Follow your visit journey</summary><JourneyProgress visit={upcoming} /></details>
     </section>}
     <RecordPanel title="Recent visits" description="Your latest visit requests and their current status."
       next={<Link className="text-button panel-link" to={base + '/history'}>View history <ArrowRight size={16} aria-hidden="true" /></Link>}>
@@ -210,11 +214,13 @@ export function NewVisit() {
 }
 
 export function AdminDashboard() {
-  const { visits, error, loading } = useContext(VisitsContext);
+  const { visits, error, loading, fromCache } = useContext(VisitsContext);
+  const reduced = useReducedMotion();
   const { now, base, demo } = useOutletContext();
   const counts = loading || error ? null : visitMetrics(visits, dayKey(now));
   const activity = recentActivity(visits);
   const pending = visits.filter(visit => visit.status === 'pending');
+  const approved = visits.filter(visit => visit.status === 'approved' && !visit.syncing);
   const queuePath = base + (demo ? '/visits' : '/pending');
   return <>
     <PageHeader eyebrow="VISITOR MANAGER" title="Visitor operations" description="Review requests, monitor occupancy, and track arrivals and departures." action={
@@ -230,15 +236,21 @@ export function AdminDashboard() {
       next={<Link className="text-button panel-link" to={queuePath}>View queue <ArrowRight size={16} aria-hidden="true" /></Link>}>
       <VisitTable visits={pending.slice(0, 8)} admin emptyTitle="No pending requests" emptyText="New visitor requests appear here." />
     </RecordPanel>
+    {!loading && !error && !fromCache && approved.length > 0 && <section className="approved-lane" aria-label="Approved arrivals">
+      <header><div><p className="eyebrow">THE NEXT WELCOME</p><h2>Approved visits <span>{approved.length}</span></h2></div><Link className="text-button" to={base + (demo ? '/visits' : '/approved')}>View approved<ArrowRight size={16} /></Link></header>
+      <div>{approved.slice(0, 3).map(visit => <motion.article key={visit.id} initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .24 }}>
+        <CheckCircle2 size={20} aria-hidden /><div><strong>{visit.visitorName}</strong><p>{visit.host} · {formatStamp(visit.scheduledAt)} IST</p></div>
+      </motion.article>)}</div>
+    </section>}
     <p><Link className="text-button" to={base + '/insights'}>Operations insights <ArrowRight size={16} aria-hidden="true" /></Link></p>
-    <RecordPanel title="Visitor traffic" description="Arrivals and departures over the last seven days, including today (IST).">
+    <div className="dashboard-secondary"><RecordPanel title="Visitor traffic" description="Arrivals and departures over the last seven days, including today (IST).">
       <TrafficChart now={now} />
     </RecordPanel>
     <RecordPanel title="Recent activity" description="The latest requests, decisions, arrivals and departures.">
       {loading ? <p className="activity-message" role="status">Loading activity…</p> : error ? <p className="activity-message">Activity is unavailable until records reconnect.</p> : activity.length ? <ol className="activity-list">
         {activity.map(event => <li key={event.id}><div><strong>{event.kind}</strong><p>{event.visitorName} · {event.host}</p></div><time dateTime={asDate(event.time).toISOString()}>{formatStamp(event.time)}</time></li>)}
       </ol> : <p className="activity-message">No activity yet. Submit a visit request to get started.</p>}
-    </RecordPanel>
+    </RecordPanel></div>
   </>;
 }
 
