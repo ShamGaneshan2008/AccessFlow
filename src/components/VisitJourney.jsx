@@ -5,6 +5,7 @@ import { readVisitAudit } from '../services/audit';
 import { formatStamp } from '../lib/time';
 import { visitJourney } from '../lib/visitJourney';
 import { Feedback, StatusBadge } from './Common';
+import { JourneyProgress } from './JourneyProgress';
 
 export function VisitJourney({ visit, demo, admin, onClose }) {
   const { user } = useContext(AuthContext);
@@ -32,14 +33,16 @@ export function VisitJourney({ visit, demo, admin, onClose }) {
       <h2 id="journey-heading">Visit timeline</h2>
       <p>{visit.visitorName} · {visit.host}</p>
       <div><StatusBadge status={visit.status} /></div>
+      <JourneyProgress visit={visit} />
+      {visit.status === 'rejected' && <Feedback kind="info">{visit.rejectionReason || 'This request could not be approved. Contact your host before requesting another visit.'}</Feedback>}
       {error && <Feedback kind="info">Audit details are unavailable. Showing timestamps from the visit record.</Feedback>}
-      <ol className="journey-list">{visitJourney(visit, audit ?? {}).map(event => {
+      <details className="journey-events" open><summary>Recorded event details</summary><ol className="journey-list">{visitJourney(visit, audit ?? {}).map(event => {
         const actor = event.actorId === user.uid ? 'You' : event.by;
         return <li key={event.key}><strong>{event.label}</strong>
           <time dateTime={event.time.toISOString()}>{formatStamp(event.time)} IST</time>
           <span>{actor}{admin && event.actorId && actor !== 'You' ? ` · ${event.actorId}` : ''}</span>
         </li>;
-      })}</ol>
+      })}</ol></details>
       <div className="dialog-actions"><button className="button secondary" type="button" onClick={dismiss}>Close</button></div>
     </section>
   </dialog>;
