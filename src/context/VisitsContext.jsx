@@ -1,5 +1,6 @@
 import { createContext, useEffect, useState } from 'react';
 import { subscribeVisits } from '../services/visits';
+import { confirmedVisitViews } from '../lib/approvalEvents';
 
 export const VisitsContext = createContext(null);
 
@@ -23,7 +24,9 @@ export function VisitsProvider({ uid, role, demo, reference, enabled = true, chi
         confirmedAt = new Date();
       }
       clearTimeout(offlineTimer);
-      setState({ subscription, visits, fromCache, confirmedAt, error: '' });
+      setState(previous => ({ subscription,
+        visits: confirmedVisitViews(previous?.subscription === subscription ? previous.visits : [], visits),
+        fromCache, confirmedAt, error: '' }));
     }, () => {
       clearTimeout(offlineTimer);
       setState({ subscription, visits: [], error: 'Could not load visit records. Check your connection or access and try again.' });
