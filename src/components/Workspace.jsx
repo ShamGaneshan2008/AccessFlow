@@ -13,6 +13,8 @@ import { formatDashboardDate } from '../lib/time';
 import { limits, subscribePendingCount } from '../services/visits';
 import { Brand, Feedback, Loading, PublicHeader } from './Common';
 import { ThemeToggle } from './ThemeToggle';
+import { ApprovalNotice } from './ApprovalNotice';
+import { CommandMenu } from './CommandMenu';
 
 export function useClock() {
   const [now, setNow] = useState(() => new Date());
@@ -209,6 +211,7 @@ export function Workspace({ role, demo }) {
           </> : <Link to="/demo/visitor">Open Demo Workspace</Link>}
         </nav>}
 
+        <div className="sidebar-note"><span>AccessFlow / Reception</span>A place for every arrival.</div>
       </aside>
       <section className="workspace-body">
         <header className="topbar">
@@ -219,6 +222,7 @@ export function Workspace({ role, demo }) {
           </button>
           <span className="topbar-date"><CalendarClock size={17} aria-hidden="true" />{formatDashboardDate(now)} <span className="timezone-pill">IST</span></span>
           <div className="account">
+            <CommandMenu nav={nav} base={base} demo={demo} admin={admin} />
             {demoAllowed && demo && <WorkspaceSwitcher demo={demo} accountRole={accountRole} />}
             <ThemeToggle />
             <details className="account-menu" onBlur={event => {
@@ -249,6 +253,7 @@ export function Workspace({ role, demo }) {
             </button>
           </div>
         </header>
+        <ApprovalNotice role={role} demo={demo} />
         <main key={pathname} id="main" className="dashboard-main">
           {demo && <Feedback kind="info">Demo Workspace · {admin ? 'Visitor Manager' : 'Visitor'}</Feedback>}
           {logoutError && <Feedback>{logoutError}</Feedback>}
