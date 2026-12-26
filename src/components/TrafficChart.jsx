@@ -16,7 +16,8 @@ export function TrafficChart({ now }) {
   return <div className="traffic-chart">
     <p className="traffic-legend"><span>Arrivals</span><span>Departures</span></p>
     <ol className="traffic-days" aria-label="Daily visitor traffic">
-      {days.map(day => <li key={day.date}>
+      {days.map(day => <li key={day.date} tabIndex={0} aria-label={`${day.date}: ${day.arrivals} arrivals, ${day.departures} departures`}>
+        <span className="chart-tooltip" aria-hidden="true">{day.date}<br />{day.arrivals} arrivals · {day.departures} departures</span>
         <span className="sr-only">{day.date}, {day.arrivals} arrivals, {day.departures} departures</span>
         <div className="traffic-bars" aria-hidden="true">
           <span style={{ '--bar-size': `${day.arrivals / peak * 100}%` }}>{day.arrivals}</span>
