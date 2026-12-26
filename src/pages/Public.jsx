@@ -1,6 +1,6 @@
 import { useContext, useState } from 'react';
 import {
-  ArrowRight, CalendarPlus, LayoutDashboard, CircleAlert, ClipboardList, DoorOpen, KeyRound, ShieldCheck, Users,
+  ArrowRight, CalendarPlus, CircleAlert, ClipboardList, DoorOpen, KeyRound, ShieldCheck, Users,
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { authenticationMessage } from '../lib/errors';
@@ -10,6 +10,8 @@ import { Feedback, Loading, PublicFooter, PublicHeader } from '../components/Com
 import { PasswordInput } from '../components/PasswordInput';
 import { maximumPasswordLength, minimumPasswordLength, passwordError, passwordStrength } from '../lib/passwords';
 import { limits } from '../services/visits';
+import { ProductPreview } from '../components/ProductPreview';
+import { Reveal } from '../components/Motion';
 
 export function dashboardPath(role) { return role === 'admin' ? '/admin' : '/visitor'; }
 
@@ -19,54 +21,42 @@ const process = [
   { title: 'Arrive and depart', text: 'Security records your arrival and departure in the same visit record.', icon: DoorOpen },
 ];
 
-function DashboardPreview() {
-  const [manager, setManager] = useState(true);
-  return <figure className="product-preview">
-    <figcaption>
-      <span><LayoutDashboard size={16} aria-hidden />Workspace preview</span>
-      <div className="preview-switch" role="group" aria-label="Dashboard preview">
-        {[true, false].map(value => <button key={String(value)} type="button" aria-pressed={manager === value}
-          onClick={() => setManager(value)}>{value ? 'Manager' : 'Visitor'}</button>)}
-      </div>
-    </figcaption>
-    <div className="preview-screen">
-      <img key={String(manager)} width="1080" height="640" src={manager ? '/manager-preview.webp' : '/visitor-preview.webp'}
-        alt={manager ? 'Manager dashboard with visit totals and the pending review queue' : 'Visitor dashboard with request status and recent visits'} />
-    </div>
-  </figure>;
-}
-
 export function Landing() {
   const { user, verified, role, loading, error } = useContext(AuthContext);
   if (!loading && user && !verified) return <Navigate replace to="/verify-email" />;
   if (!loading && user && role && !error) return <Navigate replace to={dashboardPath(role)} />;
   return <>
     <PublicHeader>
+      <a href="#experience" className="text-button landing-nav">The experience</a>
       <Link to="/login" className="text-button">Sign in</Link>
       <Link to="/register" className="button primary nav-create">Create account <ArrowRight size={16} aria-hidden /></Link>
     </PublicHeader>
-    <main id="main">
+    <main id="main" className="landing-main">
       {loading ? <Loading>Checking your session…</Loading> : <>
         <section className="hero">
-          <div className="hero-copy">
-            <h1>Make every visit<br /> <span>run smoothly.</span></h1>
-            <p>Plan visits, review requests and manage arrivals. One workspace for visitors and the team at reception.</p>
+          <Reveal className="hero-copy">
+            <div className="hero-kicker"><span />A BETTER WAY TO WELCOME</div>
+            <h1>Every arrival.<br /><span>Considered.</span></h1>
+            <p>From the first request to the final goodbye. A composed, connected workspace for visitors and the people who welcome them.</p>
             <div className="hero-actions">
               <Link className="button primary" to={portalLogin(false)}><Users size={17} aria-hidden />Visitor login</Link>
               <Link className="button secondary" to={portalLogin(true)}><ShieldCheck size={17} aria-hidden />Visitor Manager login</Link>
             </div>
-          </div>
-          <DashboardPreview />
+            <div className="hero-assurance"><ShieldCheck size={16} aria-hidden />Verified accounts. Clear permissions. Confident arrivals.</div>
+          </Reveal>
+          <Reveal delay={.08}><ProductPreview /></Reveal>
         </section>
-        <section className="steps-section" aria-labelledby="steps-title">
-          <h2 id="steps-title">From request to check-out</h2>
+        <section className="principles-strip" aria-label="Product capabilities"><span>BUILT AROUND YOUR FRONT DESK</span><span><ShieldCheck size={17} />Role-based access</span><span><ClipboardList size={17} />A traceable visit history</span><span><DoorOpen size={17} />Real-time visit status</span></section>
+        <section className="steps-section" id="experience" aria-labelledby="steps-title">
+          <Reveal className="section-intro"><div><p className="eyebrow">A SINGLE, CONNECTED JOURNEY</p><h2 id="steps-title">Good visits start<br />before the door.</h2></div><p>Less uncertainty for your visitors.<br />More clarity for your reception team.</p></Reveal>
           <div className="feature-grid">
-            {process.map(({ title, text, icon: Icon }) => <article key={title} className="feature-card">
-              <div className="tile-icon"><Icon size={21} aria-hidden="true" /></div>
+            {process.map(({ title, text, icon: Icon }, index) => <Reveal key={title} delay={index * .06}><article className="feature-card">
+              <div className="feature-topline"><div className="tile-icon"><Icon size={21} aria-hidden="true" /></div><span>0{index + 1}</span></div>
               <h3>{title}</h3><p>{text}</p>
-            </article>)}
+            </article></Reveal>)}
           </div>
         </section>
+        <section className="landing-close"><div><p className="eyebrow">WELCOME TO ACCESSFLOW</p><h2>A thoughtful first impression.<br />An effortless next visit.</h2></div><Link to="/login" className="button primary">Find your workspace<ArrowRight size={17} /></Link></section>
       </>}
     </main>
     <PublicFooter />
@@ -159,12 +149,14 @@ function AuthForm({ registration, manager, requesting }) {
     </PublicHeader>
     <main className="auth-main auth-entry" id="main">
       <aside className={`auth-sidebar ${manager ? 'manager-portal' : 'visitor-portal'}`}>
+        <p className="eyebrow">{manager ? 'THE RECEPTION WORKSPACE' : 'THE VISITOR WORKSPACE'}</p>
         <div className="tile-icon"><Icon size={24} aria-hidden="true" /></div>
-        <h2>{manager ? 'Manage visits' : 'Plan a visit'}</h2>
+        <h2>{manager ? 'A warm welcome. A clear overview.' : 'Your next visit starts here.'}</h2>
         <p>{manager ? 'Review pending requests, then check visitors in and out as they arrive and leave.' : 'Request a visit, follow its status, and show your pass at reception.'}</p>
         <ol className="portal-path">
           {(manager ? ['Review incoming requests', 'Check visitors in', 'Record departures'] : ['Send a request', 'Receive your pass', 'Check in at reception']).map(step => <li key={step}>{step}</li>)}
         </ol>
+        <div className="auth-seal"><ShieldCheck size={19} aria-hidden /><span>Verified identity.<br />Access with intention.</span></div>
       </aside>
       <div className="auth-card">
         <h1>{manager ? 'Visitor Manager Login' : registration ? 'Create a visitor account' : 'Visitor Login'}</h1>
