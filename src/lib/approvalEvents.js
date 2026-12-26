@@ -14,3 +14,11 @@ export function approvalEvents(previous, visits, { fromCache, loading, error } =
   }
   return { baseline, approved };
 }
+
+// Keep the last confirmed fields visible while Firestore reports a local write.
+// Action controls still receive syncing=true and therefore remain disabled.
+export function confirmedVisitViews(previous, incoming) {
+  const known = new Map((previous ?? []).map(visit => [visit.id, visit]));
+  return incoming.map(visit => visit.syncing && known.has(visit.id)
+    ? { ...known.get(visit.id), syncing: true } : visit);
+}
