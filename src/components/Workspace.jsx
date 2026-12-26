@@ -114,7 +114,7 @@ function PendingCount({ separate }) {
     if (separate) return subscribePendingCount(setCount);
   }, [separate]);
   const pending = separate ? count : loading || error || fromCache
-    ? null : visits.filter(visit => visit.status === 'pending' && !visit.syncing).length;
+    ? null : visits.filter(visit => visit.status === 'pending').length;
   return <span className="nav-count" role="status" aria-label="Pending request count">{pending ?? '—'}</span>;
 }
 
