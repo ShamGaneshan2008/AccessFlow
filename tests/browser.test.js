@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
+import AxeBuilder from '@axe-core/playwright'
 import { approveManager } from '../scripts/approve-manager.js'
 import { emulatorEmailCode, provisionDemoAdmin, verifyDemoAccount } from '../scripts/seed-demo.js'
 import { nextVisitTime, parseVisitTime } from '../src/lib/time.js'
@@ -28,7 +29,7 @@ function futureIst() {
   return nextDay.toISOString().slice(0, 10) + 'T14:00'
 }
 
-test('real Firebase browser flow: requests, live lifecycle, roles and responsive UI', { timeout: 150_000 }, async (t) => {
+test('real Firebase browser flow: requests, live lifecycle, roles and responsive UI', { timeout: 240_000 }, async (t) => {
   const vite = 'node_modules/vite/bin/vite.js'
   const build = spawnSync(process.execPath, [vite, 'build', '--mode', 'demo', '--outDir', 'dist-demo'], { stdio: 'inherit' })
   assert.ifError(build.error)
@@ -40,15 +41,23 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}),
     args: ['--no-sandbox'],
   })
-  t.after(() => browser.close())
-  const visitorContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'America/Los_Angeles' })
-  const adminContext = await browser.newContext()
+  const video = process.env.ACCESSFLOW_RECORDINGS_DIR
+  const visitorContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'America/Los_Angeles', ...(video ? { recordVideo: { dir: join(video, 'visitor') } } : {}) })
+  const adminContext = await browser.newContext(video ? { recordVideo: { dir: join(video, 'manager') } } : {})
   await adminContext.route(externalPopupAssets, route => route.abort())
   const outsiderContext = await browser.newContext()
   const visitor = await visitorContext.newPage()
   const admin = await adminContext.newPage()
   const adminDashboard = await adminContext.newPage()
   const outsider = await outsiderContext.newPage()
+  t.after(async () => {
+    await Promise.all([visitorContext.close(), adminContext.close(), outsiderContext.close()])
+    if (video) await Promise.all([
+      visitor.video().saveAs(join(video, 'visitor-lifecycle.webm')),
+      admin.video().saveAs(join(video, 'manager-lifecycle.webm')),
+    ])
+    await browser.close()
+  })
   const pageErrors = []
   let firstFailure = false
   for (const page of [visitor, admin, adminDashboard, outsider]) {
@@ -67,12 +76,14 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
   const screenshots = process.env.ACCESSFLOW_SCREENSHOTS_DIR
   if (screenshots) await mkdir(screenshots, { recursive: true })
   async function capture(page, filename) {
-    if (!screenshots) return
     const previous = page.viewportSize()
     try {
       if (!filename.includes('mobile')) await page.setViewportSize({ width: 1440, height: 960 })
       await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo(0, 0) })
-      await page.screenshot({ path: join(screenshots, filename + '.png'), fullPage: true, animations: 'disabled' })
+      await page.waitForTimeout(400)
+      const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+      assert.deepEqual(audit.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), [], `${filename}: automated accessibility`)
+      if (screenshots) await page.screenshot({ path: join(screenshots, filename + '.png'), fullPage: true, animations: 'disabled' })
     } finally {
       await page.setViewportSize(previous)
     }
@@ -183,6 +194,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await dialog.waitFor({ state: 'visible' })
     if (reason) await labels(dialog, 'reason').fill(reason)
     await button(dialog, action).click()
+    if (action === 'Accept visit') await button(dialog, 'Approved').waitFor()
     await dialog.waitFor({ state: 'hidden' })
   }
 
@@ -209,7 +221,7 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
 
   await stage('signed-out deep link, registration and role redirect', async () => {
     await visitor.goto(base)
-    await visitor.getByRole('heading', { name: /Make every visit/ }).waitFor()
+    await visitor.getByRole('heading', { name: /Every arrival/ }).waitFor()
     await visitor.emulateMedia({ colorScheme: 'dark' })
     await visitor.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
     await visitor.emulateMedia({ colorScheme: 'light' })
@@ -223,11 +235,20 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await button(visitor, 'Dark mode').click()
     await visitor.waitForFunction(() => document.documentElement.dataset.theme === 'light')
     await visitor.emulateMedia({ reducedMotion: 'no-preference' })
-    await button(visitor, 'Visitor').click()
-    assert.equal(await visitor.getByRole('img', { name: /Visitor dashboard/ }).isVisible(), true)
-    await button(visitor, 'Manager').click()
-    assert.equal(await visitor.getByRole('img', { name: /Manager dashboard/ }).isVisible(), true)
+    await button(visitor, 'Visitor workspace').click()
+    await visitor.getByRole('heading', { name: 'You’re expected.' }).waitFor()
+    await button(visitor, 'Preview an approval').click()
+    await visitor.getByText('Your visit has been approved.', { exact: true }).waitFor()
+    await button(visitor, 'Reset walkthrough').click()
+    await button(visitor, 'Manager workspace').click()
+    await visitor.getByRole('heading', { name: 'A clear view of every arrival.' }).waitFor()
+    await visitor.locator('.steps-section').scrollIntoViewIfNeeded()
+    await visitor.waitForTimeout(400)
     await capture(visitor, 'landing')
+    await capture(visitor, 'landing-mobile')
+    await button(visitor, 'Dark mode').click()
+    await capture(visitor, 'landing-dark')
+    await button(visitor, 'Dark mode').click()
     await visitor.goto(base + '/login')
     await visitor.getByRole('heading', { name: 'Sign in to AccessFlow' }).waitFor()
     await capture(visitor, 'portal-selection')
@@ -246,6 +267,9 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await visitor.waitForFunction(() => document.documentElement.dataset.theme === 'light')
     assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
     await capture(visitor, 'visitor-dashboard')
+    await button(visitor, 'Dark mode').click()
+    await capture(visitor, 'visitor-dashboard-dark')
+    await button(visitor, 'Dark mode').click()
   })
 
   await stage('manager portal rejects a verified visitor and exposes no registration form', async () => {
@@ -416,7 +440,19 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
         await button(cancellation, 'Cancel request').click()
         await cancellation.getByRole('alert').getByText(/This visit has already changed/).waitFor()
         await button(cancellation, 'Keep unchanged').click()
+        await visitor.getByRole('region', { name: 'Visit approval' }).waitFor()
+        await capture(visitor, 'approval-mobile')
         await status(mine, statusText)
+        await button(mine, 'View timeline').click()
+        await visitor.getByRole('list', { name: 'Visitor journey' }).waitFor()
+        await capture(visitor, 'journey-mobile')
+        await visitor.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+        await button(visitor, 'Open your pass').click()
+        await pass.getByText('Taylor Demo', { exact: true }).waitFor()
+        await button(pass, 'Close').click()
+        await visitor.reload()
+        await status(mine, statusText)
+        assert.equal(await visitor.getByRole('region', { name: 'Visit approval' }).count(), 0, 'Refreshing must not replay an approval celebration')
         await button(mine, 'View pass').click()
         await pass.getByText('Taylor Demo', { exact: true }).waitFor()
         const reference = await pass.locator('code').innerText()
@@ -480,6 +516,17 @@ test('real Firebase browser flow: requests, live lifecycle, roles and responsive
     await button(adminDashboard, 'Expand sidebar').waitFor()
     await button(adminDashboard, 'Expand sidebar').click()
     await capture(adminDashboard, 'admin-dashboard')
+    await button(adminDashboard, 'Dark mode').click()
+    await capture(adminDashboard, 'admin-dashboard-dark')
+    await button(adminDashboard, 'Dark mode').click()
+    await adminDashboard.keyboard.press('Control+k')
+    const commands = adminDashboard.getByRole('dialog', { name: 'Your workspace, a little faster.' })
+    await commands.waitFor()
+    await commands.getByLabel('Search pages and loaded visits').fill('Taylor')
+    await commands.getByRole('button', { name: /Taylor Demo/ }).first().waitFor()
+    await capture(adminDashboard, 'command-menu')
+    await adminDashboard.keyboard.press('Escape')
+    await adminDashboard.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Search workspace')
   })
 
   await stage('notifications persist across reload and insights and archive show recorded data', async () => {
