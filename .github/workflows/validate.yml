@@ -2,7 +2,7 @@ name: Validate AccessFlow
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/luxury-ui']
   pull_request:
 
 permissions:
@@ -38,4 +38,5 @@ jobs:
           set -o pipefail
           npm run test:e2e 2>&1 | sed -E 's/(oobCode=)[^&[:space:]]+/\1[redacted]/g'
       - run: npm run build
+      - run: npm run test:ui
       - run: npm audit --audit-level=high
