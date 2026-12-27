@@ -10,6 +10,39 @@ import { managerActions } from '../src/lib/visitLifecycle.js';
 import { visitJourney } from '../src/lib/visitJourney.js';
 import { passwordError, passwordStrength } from '../src/lib/passwords.js';
 import { reconcileConcurrentWrite } from '../src/lib/transactions.js';
+import { approvalEvents, confirmedVisitViews } from '../src/lib/approvalEvents.js';
+
+test('pending local writes retain the last confirmed badge and metric state', () => {
+  const before = [{ id: 'visit-a', status: 'pending', host: 'Reception', syncing: false }];
+  const local = [{ id: 'visit-a', status: 'approved', host: 'Reception', syncing: true }];
+  const retained = confirmedVisitViews(before, local);
+  assert.equal(retained[0].status, 'pending');
+  assert.equal(retained[0].syncing, true);
+  assert.equal(confirmedVisitViews(retained, [{ ...local[0], syncing: false }])[0].status, 'approved');
+  assert.equal(confirmedVisitViews(retained, before)[0].status, 'pending', 'A failed write restores its confirmed record');
+  assert.deepEqual(confirmedVisitViews([], local), local, 'Unseen records retain pending metadata and cannot issue passes');
+  assert.equal(before[0].syncing, false, 'Existing snapshots are not mutated');
+});
+
+test('approval celebrations require a confirmed transition and suppress refresh and reconnection', () => {
+  const pending = [{ id: 'visit-a', status: 'pending' }];
+  const approved = [{ id: 'visit-a', status: 'approved' }];
+  assert.deepEqual(approvalEvents(null, approved).approved, [], 'Initial snapshot is not a new approval');
+  const baseline = approvalEvents(null, pending).baseline;
+  const local = approvalEvents(baseline, [{ ...approved[0], syncing: true }]);
+  assert.deepEqual(local.approved, [], 'Pending local writes cannot celebrate');
+  const confirmed = approvalEvents(local.baseline, approved);
+  assert.deepEqual(confirmed.approved, ['visit-a']);
+  assert.deepEqual(approvalEvents(confirmed.baseline, approved).approved, [], 'Repeated snapshots cannot celebrate');
+  for (const state of [{ fromCache: true }, { error: 'offline' }, { loading: true }]) {
+    const disconnected = approvalEvents(baseline, approved, state);
+    assert.equal(disconnected.baseline, null);
+    assert.deepEqual(disconnected.approved, []);
+    assert.deepEqual(approvalEvents(disconnected.baseline, approved).approved, [], 'Reconnect establishes a new baseline');
+  }
+  assert.deepEqual(approvalEvents(baseline, [{ id: 'visit-a', status: 'rejected' }]).approved, []);
+  assert.deepEqual(approvalEvents(baseline, [...pending, { id: 'visit-b', status: 'approved' }]).approved, [], 'Unobserved visits are never celebrated');
+});
 
 test('password rules reject short and mismatched new credentials and preserve whitespace', () => {
   assert.match(passwordError('short', 'short'), /between 12 and 128/);
